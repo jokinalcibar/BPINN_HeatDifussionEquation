@@ -1,0 +1,26 @@
+# Configuration Management
+
+# URI for accessing MLflow tracking server where experiments are logged
+remote_server_uri = "./results/mlruns"
+
+# Name to register trained model under in MLflow or similar system
+registered_model_name = "BPINN"
+
+# Name for the MLflow run, used for logging purposes
+mlflow_run_name = "Heat_diffusion"
+
+
+# model artifact paths
+checkpoint_path = "./results/BPINN/model_artifact/Checkpoints/aging_temperature.ckpt"
+ckpt_path = "./results/BPINN/model_artifact/Checkpoints"
+history_path = "./results/BPINN/model_artifact/History/training_history.pkl"
+his_path = "./results/BPINN/model_artifact/History"
+data_path = "./results/BPINN/model_artifact/Data"
+models_path = "./results/BPINN/model_artifact/Model"
+
+# Path to save output images from analyses or model results
+img_path = "./results/BPINN/experiment/img"
+
+# Path to store various result files
+results_path = "./results/BPINN/experiment"
+model_artifacts_path = "./results/BPINN/model_artifact"
