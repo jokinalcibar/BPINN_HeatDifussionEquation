@@ -1,4 +1,9 @@
-
+/Code/results/mlruns/
+/Code/src/models/borrar_TF.py
+/Code/src/models/Torch_scratch.py
+/Code/src/models/Torch_scratch_1.py
+/Code/src/models/Torch_scratch_2.py
+/Code/src/models/Torch_scratch_3.py
 *.pyc
 __pycache__/
 *.ipynb_checkpoints
