@@ -137,7 +137,7 @@ class BayesianNeuralNetwork(nn.Module):
 
         return outputs, kl_divergence
 
-    def fit(self, xt, u0, xt_rand, xt_rand_bc_left, xt_rand_bc_right, n_epochs=1000, lr=0.01, lambda_factor=0.05, alpha=1.0,
+    def fit(self, xt, u0, xt_rand, xt_rand_bc_tamb, xt_rand_bc_tot, n_epochs=1000, lr=0.01, lambda_factor=0.05, alpha=1.0,
             check_path=None, history_path=None, verbose=True):
 
         delete_all_files(cfg.ckpt_path)
@@ -180,10 +180,10 @@ class BayesianNeuralNetwork(nn.Module):
             log_lik_f = Normal(pde, outputs_CP[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.zeros_like(pde)).sum()
 
             # ! Boundary condition losses
-            outputs_BC_left, _ = self(xt_rand_bc_left, num_samples=n_samples)
-            outputs_BC_right, _ = self(xt_rand_bc_right, num_samples=n_samples)
-            u_bc = outputs_BC_left[..., 0].mean(dim=0).unsqueeze(-1) + outputs_BC_right[..., 0].mean(dim=0).unsqueeze(-1)
-            log_lik_bc = Normal(u_bc, outputs_BC_right[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.zeros_like(u_bc)).sum()
+            outputs_BC_tamb, _ = self(xt_rand_bc_tamb, num_samples=n_samples)
+            outputs_BC_tot, _ = self(xt_rand_bc_tot, num_samples=n_samples)
+            u_bc = outputs_BC_tamb[..., 0].mean(dim=0).unsqueeze(-1) + outputs_BC_tot[..., 0].mean(dim=0).unsqueeze(-1)
+            log_lik_bc = Normal(u_bc, outputs_BC_tot[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.zeros_like(u_bc)).sum()
 
             # ! Total log likelihood
             log_likelihood = log_lik_i + log_lik_f + log_lik_bc
