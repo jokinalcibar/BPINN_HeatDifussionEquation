@@ -19,7 +19,7 @@ from mlflow.exceptions import MlflowException
 from torch.distributions import Normal, Laplace
 
 import configs.config as cfg
-from Code.src.utils.file_processing import delete_all_files
+from src.utils.file_processing import delete_all_files
 from src.evaluation.metrics import *
 from src.evaluation.plots import *
 from src.models.BPINN import BayesianNeuralNetwork
@@ -32,8 +32,8 @@ class Pipeline:
         self.xt = None
         self.u0 = None
         self.xt_rand = None
-        self.xt_rand_bc_left = None
-        self.xt_rand_bc_right = None
+        self.xt_rand_bc_tamb = None
+        self.xt_rand_bc_tot = None
         self.history = None
         self.model = None
         self.results = None
@@ -48,17 +48,28 @@ class Pipeline:
     def load_data(self, lambda_factor=0.05):
         self.logger.info("Loading data...")
 
+        FEM_FILE = '/home/iramirezg/phd/code/BPINN_HeatDifussionEquation/Code/data/raw/FEM81X5760.csv'
+        self.y_fem = pd.read_csv(FEM_FILE).to_numpy()
+
         N0 = 1000  # number of initial condition samples; 10
         Nc = 10000  # number of collocation points to be evaluated the model; 100
         Nbc = 1000  # number of BC samples; 10
 
+        CSV_FILE = '/home/iramirezg/phd/code/BPINN_HeatDifussionEquation/Code/data/raw/input_fem.csv'
+        dfbig = pd.read_csv(CSV_FILE)
+        TOT = dfbig['TOT'].to_numpy() #Top oil, x=1
+        A = dfbig['Tamb'].to_numpy() #Ambient temperature, x=0
+        K = dfbig['LOAD'].to_numpy() #Load, p.u.
+        time = np.array(list(range(len(TOT)))) / 60 #hourly
+        #return time,A,K,TOT
+        
         # ! Initial condition samples
         x0 = torch.rand(N0, 1)
         t0 = torch.zeros_like(x0)
         x = x0.requires_grad_(True)
         t = t0.requires_grad_(True)
         self.xt = torch.cat((x, t), dim=1).requires_grad_(True)
-        self.u0 = torch.sin(np.pi * x0)
+        self.u0 = torch.sin(np.pi * x0) #TODO
 
         # ! Collocation Points
         x_rand = torch.rand(Nc, 1)
@@ -69,8 +80,8 @@ class Pipeline:
         # ! Boundary condition samples
         t_bc = torch.rand(Nbc, 1)
         tau_rand_bc = lambda_factor * t_bc
-        self.xt_rand_bc_left = torch.cat((torch.zeros_like(tau_rand_bc), tau_rand_bc), dim=1).requires_grad_(True)
-        self.xt_rand_bc_right = torch.cat((torch.ones_like(tau_rand_bc), tau_rand_bc), dim=1).requires_grad_(True)
+        self.xt_rand_bc_tamb = torch.cat((torch.zeros_like(tau_rand_bc), tau_rand_bc), dim=1).requires_grad_(True)
+        self.xt_rand_bc_tot = torch.cat((torch.ones_like(tau_rand_bc), tau_rand_bc), dim=1).requires_grad_(True)
 
     def preprocessing(self):
         self.logger.info("preprocessing data...")
@@ -88,8 +99,8 @@ class Pipeline:
         self.model = BayesianNeuralNetwork(input_dim=2, hidden_dims=[20, 20], output_dim=2, prior_dist=Gauss_prior)
 
         start_time = time.time()
-        self.history = self.model.fit(xt=self.xt, u0=self.u0, xt_rand=self.xt_rand, xt_rand_bc_left=self.xt_rand_bc_left,
-                                      xt_rand_bc_right=self.xt_rand_bc_right, n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
+        self.history = self.model.fit(xt=self.xt, u0=self.u0, xt_rand=self.xt_rand, xt_rand_bc_tamb=self.xt_rand_bc_tamb,
+                                      xt_rand_bc_tot=self.xt_rand_bc_tot, n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
                                       lambda_factor=self.params["lambda_factor"], alpha=self.params["alpha"],
                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path)
 

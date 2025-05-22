@@ -14,9 +14,9 @@ import torch.nn.functional as F
 import torch.optim as optim
 from torch.distributions import Normal
 
-import Code.configs.config as cfg
-from Code.src.Prior.priors import *
-from Code.src.utils.file_processing import delete_all_files
+import configs.config as cfg
+from src.Prior.priors import *
+from src.utils.file_processing import delete_all_files
 
 
 class BayesianLinear(nn.Module):
