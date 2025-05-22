@@ -137,7 +137,7 @@ class BayesianNeuralNetwork(nn.Module):
 
         return outputs, kl_divergence
 
-    def fit(self, xt, u0, xt_rand, xt_rand_bc_tamb, xt_rand_bc_tot, n_epochs=1000, lr=0.01, lambda_factor=0.05, alpha=1.0,
+    def fit(self, xt, u0, xt_rand, xt_rand_bc_tamb, u_tamb, xt_rand_bc_tot, u_tot, load, n_epochs=1000, lr=0.01, lambda_factor=0.05, alpha=1.0,
             check_path=None, history_path=None, verbose=True):
 
         delete_all_files(cfg.ckpt_path)
@@ -176,7 +176,13 @@ class BayesianNeuralNetwork(nn.Module):
             grads2 = torch.autograd.grad(u_x, xt_rand, create_graph=True, retain_graph=True, grad_outputs=torch.ones_like(u_x))[0]
             u_xx = grads2[:, 0:1]
             u_xt = grads2[:, 1:2]
-            pde = (u_t - (alpha / lambda_factor) * u_xx)
+            param_k = 50 / 1000
+            param_h = 1000 / 1000
+            ###TODO k and a from self.k and self.tamb
+            a = 20 #torch.index_select(torch.tensor(u_tamb), 0, torch.tensor(xt_rand[1,:]*60,dtype=torch.int32))
+            k = 0.5 #torch.index_select(torch.tensor(load), 0, torch.tensor(xt_rand[1,:]*60,dtype=torch.int32))
+            pde = ((0.910 * 1.960) / param_k) * u_t - u_xx - (0.846 + k ** 2 * 9.8 - (param_h / 1000) * (u - a)) / param_k
+            #pde = (u_t - (alpha / lambda_factor) * u_xx)
             log_lik_f = Normal(pde, outputs_CP[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.zeros_like(pde)).sum()
 
             # ! Boundary condition losses

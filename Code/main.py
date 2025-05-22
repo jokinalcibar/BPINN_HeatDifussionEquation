@@ -34,6 +34,10 @@ class Pipeline:
         self.xt_rand = None
         self.xt_rand_bc_tamb = None
         self.xt_rand_bc_tot = None
+        self.u_tamb = None
+        self.u_tot = None
+        self.time = None
+        self.load = None
         self.history = None
         self.model = None
         self.results = None
@@ -57,19 +61,21 @@ class Pipeline:
 
         CSV_FILE = '/home/iramirezg/phd/code/BPINN_HeatDifussionEquation/Code/data/raw/input_fem.csv'
         dfbig = pd.read_csv(CSV_FILE)
-        TOT = dfbig['TOT'].to_numpy() #Top oil, x=1
-        A = dfbig['Tamb'].to_numpy() #Ambient temperature, x=0
+        TOT = dfbig['TOT'].to_numpy(dtype=np.float32) #Top oil, x=1
+        AMB = dfbig['Tamb'].to_numpy() #Ambient temperature, x=0
         K = dfbig['LOAD'].to_numpy() #Load, p.u.
-        time = np.array(list(range(len(TOT)))) / 60 #hourly
-        #return time,A,K,TOT
-        
+        time = np.array(list(range(len(TOT))),dtype=np.float32) / 60 #hourly
+        #return time,AMB,K,TOT
+        self.time = time
+        self.load = K
         # ! Initial condition samples
         x0 = torch.rand(N0, 1)
         t0 = torch.zeros_like(x0)
         x = x0.requires_grad_(True)
         t = t0.requires_grad_(True)
         self.xt = torch.cat((x, t), dim=1).requires_grad_(True)
-        self.u0 = torch.sin(np.pi * x0) #TODO
+        #self.u0 = torch.sin(np.pi * x0) #TODO
+        self.u0 = abs(TOT[0] - AMB[0]) * x0 + min(TOT[0], AMB[0])
 
         # ! Collocation Points
         x_rand = torch.rand(Nc, 1)
@@ -82,6 +88,8 @@ class Pipeline:
         tau_rand_bc = lambda_factor * t_bc
         self.xt_rand_bc_tamb = torch.cat((torch.zeros_like(tau_rand_bc), tau_rand_bc), dim=1).requires_grad_(True)
         self.xt_rand_bc_tot = torch.cat((torch.ones_like(tau_rand_bc), tau_rand_bc), dim=1).requires_grad_(True)
+        self.u_tamb = AMB
+        self.u_tot = TOT
 
     def preprocessing(self):
         self.logger.info("preprocessing data...")
@@ -99,8 +107,8 @@ class Pipeline:
         self.model = BayesianNeuralNetwork(input_dim=2, hidden_dims=[20, 20], output_dim=2, prior_dist=Gauss_prior)
 
         start_time = time.time()
-        self.history = self.model.fit(xt=self.xt, u0=self.u0, xt_rand=self.xt_rand, xt_rand_bc_tamb=self.xt_rand_bc_tamb,
-                                      xt_rand_bc_tot=self.xt_rand_bc_tot, n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
+        self.history = self.model.fit(xt=self.xt, u0=self.u0, xt_rand=self.xt_rand, xt_rand_bc_tamb=self.xt_rand_bc_tamb,u_tamb=self.u_tamb,
+                                      xt_rand_bc_tot=self.xt_rand_bc_tot,u_tot=self.u_tot,load=self.load, n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
                                       lambda_factor=self.params["lambda_factor"], alpha=self.params["alpha"],
                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path)
 
@@ -114,16 +122,18 @@ class Pipeline:
         delete_all_files(cfg.results_path)
 
         all_results = []
-        instants = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+        instants = list(range(len(self.time)))
+        #instants = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
 
-        x = torch.linspace(0, 1, 1000).reshape(-1, 1)
+        x = torch.linspace(0, 1, 80).reshape(-1, 1)
         start_time = time.time()
         for instant in instants:
-            tau_ = self.params["lambda_factor"] * instant
-            tau = torch.tensor([[tau_]]).repeat(1000, 1)
+            tau_ = self.time[instant] #self.params["lambda_factor"] * instant
+            tau = torch.tensor([[tau_]]).repeat(80, 1)
             inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
             results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
-            u_true = analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"])
+            #u_true = self.y_fem[:,instant] # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
+            u_true = analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
             instant_data = {
                 'Instant': instant,
                 'X': x.squeeze().numpy(),
@@ -202,7 +212,7 @@ if __name__ == '__main__':
 
         params = {"prior": "physics", "epochs": 1000, "batch_size": 8, "optimizer": "Adam",
                   "activation": "relu", "learning_rate": 0.01, "loss": "gaussian_nll",
-                  "mc_inference": 100, "lambda_factor": 0.05, "alpha": 1.0
+                  "mc_inference": 10, "lambda_factor": 0.05, "alpha": 1.0
                   }
 
         pipeline = Pipeline(params)
