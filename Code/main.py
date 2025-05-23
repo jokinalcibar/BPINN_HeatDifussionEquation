@@ -122,7 +122,7 @@ class Pipeline:
         delete_all_files(cfg.results_path)
 
         all_results = []
-        instants = list(range(len(self.time)))
+        instants = list(range(0,len(self.time),60))
         #instants = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
 
         x = torch.linspace(0, 1, 80).reshape(-1, 1)
@@ -132,8 +132,8 @@ class Pipeline:
             tau = torch.tensor([[tau_]]).repeat(80, 1)
             inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
             results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
-            #u_true = self.y_fem[:,instant] # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
-            u_true = analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
+            u_true = self.y_fem[:,instant] # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
+            #u_true = analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
             instant_data = {
                 'Instant': instant,
                 'X': x.squeeze().numpy(),
@@ -141,7 +141,7 @@ class Pipeline:
                 'Total_Unc': results['Total_Unc'],
                 'Aleatoric': results['Aleatoric'],
                 'Epistemic': results['Epistemic'],
-                'Ground_truth': np.squeeze(u_true)
+                'Ground_truth': u_true #np.squeeze(u_true)
             }
             all_results.append(pd.DataFrame(instant_data))
 

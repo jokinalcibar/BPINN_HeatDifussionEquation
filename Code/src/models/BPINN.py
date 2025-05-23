@@ -179,8 +179,8 @@ class BayesianNeuralNetwork(nn.Module):
             param_k = 50 / 1000
             param_h = 1000 / 1000
             ###TODO k and a from self.k and self.tamb
-            a = 20 #torch.index_select(torch.tensor(u_tamb), 0, torch.tensor(xt_rand[1,:]*60,dtype=torch.int32))
-            k = 0.5 #torch.index_select(torch.tensor(load), 0, torch.tensor(xt_rand[1,:]*60,dtype=torch.int32))
+            a = torch.index_select(torch.tensor(u_tamb), 0, torch.tensor(xt_rand[1,:]*60,dtype=torch.int32))
+            k = torch.index_select(torch.tensor(load), 0, torch.tensor(xt_rand[1,:]*60,dtype=torch.int32))
             pde = ((0.910 * 1.960) / param_k) * u_t - u_xx - (0.846 + k ** 2 * 9.8 - (param_h / 1000) * (u - a)) / param_k
             #pde = (u_t - (alpha / lambda_factor) * u_xx)
             log_lik_f = Normal(pde, outputs_CP[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.zeros_like(pde)).sum()
@@ -189,7 +189,8 @@ class BayesianNeuralNetwork(nn.Module):
             outputs_BC_tamb, _ = self(xt_rand_bc_tamb, num_samples=n_samples)
             outputs_BC_tot, _ = self(xt_rand_bc_tot, num_samples=n_samples)
             u_bc = outputs_BC_tamb[..., 0].mean(dim=0).unsqueeze(-1) + outputs_BC_tot[..., 0].mean(dim=0).unsqueeze(-1)
-            log_lik_bc = Normal(u_bc, outputs_BC_tot[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.zeros_like(u_bc)).sum()
+            log_lik_bc = Normal(u_bc, outputs_BC_tot[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.index_select(torch.tensor(u_tot,dtype=torch.float32),0,torch.tensor(xt_rand_bc_tot[1,:]*60,dtype=torch.int32))).sum()
+            #log_lik_bc = Normal(u_bc, outputs_BC_tot[..., 1].mean(dim=0).unsqueeze(-1)).log_prob(torch.zeros_like(u_bc)).sum()
 
             # ! Total log likelihood
             log_likelihood = log_lik_i + log_lik_f + log_lik_bc
