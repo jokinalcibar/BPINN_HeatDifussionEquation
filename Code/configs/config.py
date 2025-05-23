@@ -24,3 +24,8 @@ img_path = "./results/BPINN/experiment/img"
 # Path to store various result files
 results_path = "./results/BPINN/experiment"
 model_artifacts_path = "./results/BPINN/model_artifact"
+
+
+# Data
+fem_path = "./data/raw/FEM81X5760.csv"
+input_fem_path = "./data/raw/input_fem.csv"

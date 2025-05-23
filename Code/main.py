@@ -52,15 +52,13 @@ class Pipeline:
     def load_data(self, lambda_factor=0.05):
         self.logger.info("Loading data...")
 
-        FEM_FILE = '/home/iramirezg/phd/code/BPINN_HeatDifussionEquation/Code/data/raw/FEM81X5760.csv'
-        self.y_fem = pd.read_csv(FEM_FILE).to_numpy()
+        self.y_fem = pd.read_csv(cfg.fem_path).to_numpy()
 
         N0 = 1000  # number of initial condition samples; 10
         Nc = 10000  # number of collocation points to be evaluated the model; 100
         Nbc = 1000  # number of BC samples; 10
 
-        CSV_FILE = '/home/iramirezg/phd/code/BPINN_HeatDifussionEquation/Code/data/raw/input_fem.csv'
-        dfbig = pd.read_csv(CSV_FILE)
+        dfbig = pd.read_csv(cfg.input_fem_path)
         TOT = dfbig['TOT'].to_numpy(dtype=np.float32) #Top oil, x=1
         AMB = dfbig['Tamb'].to_numpy() #Ambient temperature, x=0
         K = dfbig['LOAD'].to_numpy() #Load, p.u.
@@ -128,6 +126,7 @@ class Pipeline:
         x = torch.linspace(0, 1, 80).reshape(-1, 1)
         start_time = time.time()
         for instant in instants:
+            print(f"##### evaluating instant {instant} ####")
             tau_ = self.time[instant] #self.params["lambda_factor"] * instant
             tau = torch.tensor([[tau_]]).repeat(80, 1)
             inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
@@ -210,7 +209,7 @@ if __name__ == '__main__':
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
 
-        params = {"prior": "physics", "epochs": 1000, "batch_size": 8, "optimizer": "Adam",
+        params = {"prior": "physics", "epochs": 10, "batch_size": 8, "optimizer": "Adam",
                   "activation": "relu", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 10, "lambda_factor": 0.05, "alpha": 1.0
                   }
