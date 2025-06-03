@@ -29,3 +29,5 @@ model_artifacts_path = "./results/BPINN/model_artifact"
 # Data
 fem_path = "./data/raw/FEM81X5760.csv"
 input_fem_path = "./data/raw/input_fem.csv"
+op_data_path = "./data/raw/RFE1T.zip"
+
