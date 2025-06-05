@@ -17,17 +17,23 @@ os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 #DEVICE = "cpu"
 import logging
 import time
+import torch
 
 import mlflow
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from torch.distributions import Normal, Laplace
 
+
+
 from src.data.preprocessing import load_data_op
 from src.evaluation.metrics import *
 from src.evaluation.plots import *
+from src.Prior.priors import *
 # from Code.src.models.BPINN import BayesianNeuralNetwork
 from src.models.BPINN_2 import *
+import configs.config as cfg
+from src.utils.file_processing import delete_all_files
 
 HOUR = False
 
@@ -66,7 +72,7 @@ class Pipeline:
         self.logger.info("Loading data...")
 
         FEM_FILE = './data/raw/FEM81X5760.csv'
-        self.y_fem = pd.read_csv(FEM_FILE).to_numpy(dtype=np.float32)
+        self.y_fem = pd.read_csv(cfg.fem_path).to_numpy(dtype=np.float32)
         #
         # N0 = 5  # number of initial condition samples; 10
         # Nc = 5000  # number of collocation points to be evaluated the model; 100
@@ -139,11 +145,26 @@ class Pipeline:
     def model_training(self):
         self.logger.info("Training BCNN with Variational Inference")
 
-        # Prior definition
-        Lpl_prior = Laplace(0, 1)
-        Gauss_prior = Normal(0, 1)
+        # ! Prior definition
+        # ? Isotropic Gaussian Prior
+        if self.params["prior"] == "Gaussian":
+            prior_dist = Normal(0, 1)
+        # ? Laplace Prior
+        elif self.params["prior"] == "Laplace":
+            prior_dist = Laplace(0, 1)
+        # ? Horseshoe Prior
+        elif self.params["prior"] == "Horseshoe":
+            prior_dist = Horseshoe(scale=torch.tensor(1.0))
+        # ? Mixture Gaussian Prior
+        elif self.params["prior"] == "Mixture_Gaussian":
+            SIGMA_1 = torch.FloatTensor([math.exp(-0)]).to(DEVICE)
+            SIGMA_2 = torch.FloatTensor([math.exp(-6)]).to(DEVICE)
+            prior_dist = ScaleMixtureGaussian(0.5, SIGMA_1, SIGMA_2)
 
-        self.model = PINN_Bayesian(layer_dims_list=[2, 30, 30, 30, 1], activation_function='tanh')
+
+        self.model = PINN_Bayesian(layer_dims_list=self.params["nn_architecture"],
+                                   weight_prior=prior_dist, bias_prior=prior_dist,
+                                   activation_function=self.params['activation'])
 
         start_time = time.time()
         self.history = self.model.fit(T_=self.T_, A_=self.A_, O_=self.O_, K_=self.K_,
@@ -161,7 +182,8 @@ class Pipeline:
         self.logger.info("Evaluating model...")
 
         delete_all_files(cfg.results_path)
-        MAX_TIME_RANGE_IDX = 5759
+        # MAX_TIME_RANGE_IDX = 5759
+        MAX_TIME_RANGE_IDX = 600
         RES_X_NUM = 80
 
         all_results = []
@@ -171,7 +193,7 @@ class Pipeline:
         #     instants = list(range(0, len(self.time), 60))
         # instants = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
 
-        instants = list(range(0, int(MAX_TIME_RANGE_IDX) + 1,60))
+        instants = list(range(0, int(MAX_TIME_RANGE_IDX) + 1, 60))
 
         x = torch.linspace(0, 1, RES_X_NUM).reshape(-1, 1)
         start_time = time.time()
@@ -180,28 +202,29 @@ class Pipeline:
             # tau = torch.tensor([[tau_]]).repeat(80, 1)
             # inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
             t_ = torch.Tensor.to(self.T_[instant], dtype=torch.float32)
-            u_mean, u_std = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
+            # u_mean, u_std = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
+            results = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
             # results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
             u_true = self.y_fem[:, instant]  # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
             # u_true = analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
-            # instant_data = {
-            #     'Instant': instant,
-            #     'X': x.squeeze().numpy(),
-            #     'Pred_mean': results['Pred_mean'],
-            #     'Total_Unc': results['Total_Unc'],
-            #     'Aleatoric': results['Aleatoric'],
-            #     'Epistemic': results['Epistemic'],
-            #     'Ground_truth': u_true #np.squeeze(u_true)
-            # }
-            instant_data = {
-                'Instant': instant,
-                'X': x.squeeze().numpy(),
-                'Pred_mean': u_mean,
-                'Total_Unc': u_std,
-                'Aleatoric': u_std,
-                'Epistemic': u_std,
-                'Ground_truth': u_true  # np.squeeze(u_true)
-            }
+            if self.params["nn_architecture"][-1] == 2:
+                instant_data = {
+                    'Instant': instant,
+                    'X': x.squeeze().numpy(),
+                    'Pred_mean': results['Pred_mean'],
+                    'Total_Unc': results['Total_Unc'],
+                    'Aleatoric': results['Aleatoric'],
+                    'Epistemic': results['Epistemic'],
+                    'Ground_truth': u_true
+                }
+            else:
+                instant_data = {
+                    'Instant': instant,
+                    'X': x.squeeze().numpy(),
+                    'Pred_mean': results['Pred_mean'],
+                    'Total_Unc': results['Epistemic'],
+                    'Ground_truth': u_true  # np.squeeze(u_true)
+                }
 
             all_results.append(pd.DataFrame(instant_data))
             print("instant", instant)
@@ -225,8 +248,12 @@ class Pipeline:
 
         # Generate and save plots
         plot_training_history(self.history, cfg.img_path)
-        plot_sol_conf(self.results, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
+        if self.params["nn_architecture"][-1] == 2:
+            plot_sol_conf(self.results, cfg.img_path)
+        else:
+            plot_sol_conf_epistemic(self.results, cfg.img_path)
+
 
     def mlflow_save_params_metrics(self):
         self.logger.info("Saving params...")
@@ -235,6 +262,7 @@ class Pipeline:
         mlflow.log_params(self.params)
 
         # Log metric
+        mlflow.log_metric(f"training_loss", self.history["elbo"][-1])
         mlflow.log_metric(f"test_mae", self.acc['mae'].values[0])
         mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
         mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
@@ -271,8 +299,8 @@ if __name__ == '__main__':
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
 
-        params = {"prior": "physics", "epochs": 5000, "batch_size": 8, "optimizer": "Adam",
-                  "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
+        params = {"prior": "Horseshoe", "epochs": 1000, "batch_size": 8, "nn_architecture": [2, 32, 2],
+                  "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 10, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": "LBFGS",
                   "n2_epochs": 5000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.0005
                   }
@@ -285,3 +313,4 @@ if __name__ == '__main__':
         pipeline.get_metrics()
         pipeline.mlflow_save_params_metrics()
         pipeline.mlflow_save_artifacts()
+

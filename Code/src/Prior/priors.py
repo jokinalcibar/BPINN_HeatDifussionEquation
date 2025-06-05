@@ -1,27 +1,41 @@
-import math
+# from pyro.distributions.torch_distribution import TorchDistribution
+# import pyro.distributions as pyro_dist
 
+
+import numpy as np
 import torch
 import torch.distributions as dist
-from torch.distributions import Categorical, constraints
-#from pyro.distributions.torch_distribution import TorchDistribution
-#import pyro.distributions as pyro_dist
+from torch.distributions import constraints
 
 
 class Horseshoe(dist.Distribution):
-    def __init__(self, scale=1.0, validate_args=None):
-        self.scale = scale
-        super().__init__(validate_args=validate_args)
+    arg_constraints = {'scale': constraints.positive}
+    has_rsample = True
 
-    def rsample(self, sample_shape=torch.Size()):
-        # Horseshoe: lambda ~ HalfCauchy(0, scale), weight ~ N(0, lambda^2)
-        half_cauchy = dist.HalfCauchy(scale=self.scale)
-        lambda_ = half_cauchy.rsample(sample_shape)
-        normal = dist.Normal(0, lambda_)
-        return normal.rsample()
+    def __init__(self, scale, validate_args=False):
+        self.scale = scale
+        # Create a proper HalfCauchy distribution without validation issues
+        self._cauchy = dist.Cauchy(torch.zeros_like(scale), torch.ones_like(scale))
+        super().__init__(scale.shape, validate_args=validate_args)
 
     def log_prob(self, value):
-        # Not trivial to implement; approximate if needed
-        raise NotImplementedError("Horseshoe log_prob not implemented")
+        if self._validate_args:
+            self._validate_sample(value)
+
+        scale = self.scale
+        xx = (value / scale) ** 2 / 2
+        g = 0.5614594835668851  # exp(-0.5772156649015328606)
+        b = 1.0420764938351215  # sqrt(2 * (1-g) / (g * (2-g)))
+        h_inf = 1.0801359952503342  # (1-g)*(g*g-6*g+12) / (3*g * (2-g)**2 * b)
+        q = 20. / 47. * xx ** 1.0919284281983377
+        h = 1. / (1 + xx ** (1.5)) + h_inf * q / (1 + q)
+        c = -0.5 * np.log(2 * np.pi ** 3) - torch.log(g * scale)
+        z = np.log1p(-g) - np.log(g)
+
+        softplus_z_minus_xx = torch.log1p(torch.exp(z - xx / (1 - g)))
+        log_term = torch.log(torch.log1p(g / xx - (1 - g) / (h + b * xx) ** 2))
+
+        return -softplus_z_minus_xx + log_term + c
 
 
 class ScaleMixtureGaussian(object):
@@ -63,121 +77,4 @@ class ScaleMixtureGaussian(object):
         """
         prob1 = torch.exp(self.gaussian1.log_prob(input))
         prob2 = torch.exp(self.gaussian2.log_prob(input))
-        return (torch.log(self.pi * prob1 + (1 - self.pi) * prob2)).sum()
-
-
-#class GaussianScaleMixture(TorchDistribution):
-#    """
-#    Mixture of Normal distributions with zero mean and diagonal covariance
-#    matrices.
-#
-#    That is, this distribution is a mixture with K components, where each
-#    component distribution is a D-dimensional Normal distribution with zero
-#    mean and a D-dimensional diagonal covariance matrix. The K different
-#    covariance matrices are controlled by the parameters `coord_scale` and
-#    `component_scale`.  That is, the covariance matrix of the k'th component is
-#    given by
-#
-#    Sigma_ii = (component_scale_k * coord_scale_i) ** 2   (i = 1, ..., D)
-#
-#    where `component_scale_k` is a positive scale factor and `coord_scale_i`
-#    are positive scale parameters shared between all K components. The mixture
-#    weights are controlled by a K-dimensional vector of softmax logits,
-#    `component_logits`. This distribution implements pathwise derivatives for
-#    samples from the distribution. This distribution does not currently
-#    support batched parameters.
-#
-#    See reference [1] for details on the implementations of the pathwise
-#    derivative. Please consider citing this reference if you use the pathwise
-#    derivative in your research.
-#
-#    [1] Pathwise Derivatives for Multivariate Distributions, Martin Jankowiak &
-#    Theofanis Karaletsos. arXiv:1806.01856
-#
-#    Note that this distribution supports both even and odd dimensions, but the
-#    former should be more a bit higher precision, since it doesn't use any erfs
-#    in the backward call. Also note that this distribution does not support
-#    D = 1.
-#
-#    :param torch.tensor coord_scale: D-dimensional vector of scales
-#    :param torch.tensor component_logits: K-dimensional vector of logits
-#    :param torch.tensor component_scale: K-dimensional vector of scale multipliers
-#    """
-#
-#    has_rsample = True
-#    arg_constraints = {
-#        "component_scale": constraints.positive,
-#        "coord_scale": constraints.positive,
-#        "component_logits": constraints.real,
-#    }
-#
-#    def __init__(self, coord_scale, component_logits, component_scale):
-#        self.dim = coord_scale.size(0)
-#        if self.dim < 2:
-#            raise NotImplementedError("This distribution does not support D = 1")
-#        assert (
-#                coord_scale.dim() == 1
-#        ), "The coord_scale parameter in GaussianScaleMixture should be D dimensional"
-#        assert (
-#                component_scale.dim() == 1
-#        ), "The component_scale parameter in GaussianScaleMixture should be K dimensional"
-#        assert (
-#                component_logits.dim() == 1
-#        ), "The component_logits parameter in GaussianScaleMixture should be K dimensional"
-#        assert (
-#                component_logits.shape == component_scale.shape
-#        ), "The component_logits and component_scale parameters in GaussianScaleMixture should be K dimensional"
-#        self.coord_scale = coord_scale
-#        self.component_logits = component_logits
-#        self.component_scale = component_scale
-#        self.coeffs = self._compute_coeffs()
-#        self.categorical = Categorical(logits=component_logits)
-#        super().__init__(event_shape=(self.dim,))
-#
-#    def _compute_coeffs(self):
-#        """
-#        These coefficients are used internally in the backward call.
-#        """
-#        dimov2 = int(self.dim / 2)  # this is correct for both even and odd dimensions
-#        coeffs = torch.ones(dimov2)
-#        for k in range(dimov2 - 1):
-#            coeffs[k + 1:] *= self.dim - 2 * (k + 1)
-#        return coeffs
-#
-#    def log_prob(self, value):
-#        assert value.dim() == 1 and value.size(0) == self.dim
-#        epsilon_sqr = torch.pow(value / self.coord_scale, 2.0).sum()
-#        component_scale_log_power = self.component_scale.log() * -self.dim
-#        # logits in Categorical is already normalized
-#        result = torch.logsumexp(
-#            component_scale_log_power
-#            + self.categorical.logits
-#            + -0.5 * epsilon_sqr / torch.pow(self.component_scale, 2.0),
-#            dim=-1,
-#        )  # K
-#        result -= 0.5 * math.log(2.0 * math.pi) * float(self.dim)
-#        result -= self.coord_scale.log().sum()
-#        return result
-#
-#
-# D = 3  # dimensionality
-# K = 2  # number of mixture components
-#
-# coord_scale = torch.tensor([1.0, 0.8, 1.2])  # shape (D,)
-# component_logits = torch.tensor([0.0, 1.0])  # shape (K,)
-# component_scale = torch.tensor([1.0, 2.0])   # shape (K,)
-#
-# # Instantiate the distribution
-# gsm = GaussianScaleMixture(coord_scale, component_logits, component_scale)
-#
-# # Compute log-probability of the sample
-# value = torch.tensor([1.0, 0.5, 0.3], dtype=torch.float32)
-# value.dim()
-# value.size(0)
-# logp = gsm.log_prob(value)
-# print("Log-probability:", logp)
-#
-#
-# gssm = pyro_dist.GaussianScaleMixture(coord_scale, component_logits, component_scale)
-# gssm.log_prob(value)
-
+        return (torch.log(self.pi * prob1 + (1 - self.pi) * prob2))

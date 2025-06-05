@@ -6,17 +6,19 @@ Created on 5/29/25 at 15:59:12
 @author: jalcibar
 """
 
+import torch.optim as optim
+import math
 import os
 import pickle
 
+import configs.config as cfg
 import numpy as np
+import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import torch.optim as optim
-
-import configs.config as cfg
 from src.Prior.priors import *
 from src.utils.file_processing import delete_all_files
+from torch.distributions import Normal
 
 # Use GPU if available
 DEVICE = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
@@ -76,48 +78,6 @@ class Gaussian(object):
                 - ((input - self.mu) ** 2) / (2 * self.sigma ** 2)).sum()
 
 
-class ScaleMixtureGaussian(object):
-    """
-    This implements the spike and slap prior with Gaussian distributions denoted
-    by N(mu, sigma) (see [2]):
-        p(z) ~ pi N(0, sigma_1^2) + (1-pi) N(0, sigma_2^2)
-    where
-        sigma_1 > sigma_2 and sigma_2 << 1
-    """
-
-    def __init__(self, pi, sigma1, sigma2):
-        """
-        Constructor
-
-        :param pi: mixture weight (scalar)
-        :param sigma1: standard deviation of the slab mixture as a tensor with
-            shape [1]
-        :param sigma2: standard deviation of the spike mixture as a tensor with
-            shape [1]
-        """
-        super().__init__()
-        # Weighting between the two Gaussians
-        self.pi = pi
-        # Standard deviation of the first and second Gaussians
-        self.sigma1 = sigma1
-        self.sigma2 = sigma2
-        # Distributions of the first and second Gaussians
-        self.gaussian1 = torch.distributions.Normal(0, sigma1)
-        self.gaussian2 = torch.distributions.Normal(0, sigma2)
-
-    def log_prob(self, input):
-        """
-        Compute the log probability of the scale mixture distribution, which is
-        the sum ofthe log probability of each Gaussian (see the Gaussian class).
-
-        :param input: input tensor with shape [batch_size, dim]
-        :return: scalar log probability value
-        """
-        prob1 = torch.exp(self.gaussian1.log_prob(input))
-        prob2 = torch.exp(self.gaussian2.log_prob(input))
-        return (torch.log(self.pi * prob1 + (1 - self.pi) * prob2)).sum()
-
-
 class BayesianLinear(nn.Module):
     """
     Custom linear layer which replaces nn.Linear. The layer contains mean and
@@ -125,32 +85,40 @@ class BayesianLinear(nn.Module):
     slab prior for the weights and biases.
     """
 
-    def __init__(self, in_features, out_features):
+    def __init__(self, in_features, out_features, weight_prior, bias_prior=None):
         """
         Constructor
 
         :param in_features: size of each input sample
         :param out_features: size of each output sample
+        :param weight_prior: prior distribution for weights
+        :param bias_prior: prior distribution for biases (if None, uses same as weights)
         """
         super().__init__()
         self.in_features = in_features
         self.out_features = out_features
+
         # Weight parameters
         self.weight_mu = nn.Parameter(torch.Tensor(out_features, in_features).uniform_(-0.2, 0.2))
         self.weight_rho = nn.Parameter(torch.Tensor(out_features, in_features).uniform_(-5, -4))
-        # Use the reparameterised Gaussian
-        self.weight = Gaussian(self.weight_mu, self.weight_rho)
+        self.weight = Gaussian(self.weight_mu, self.weight_rho) # Use the reparameterised Gaussian
+
         # Bias parameters
         self.bias_mu = nn.Parameter(torch.Tensor(out_features).uniform_(-0.2, 0.2))
         self.bias_rho = nn.Parameter(torch.Tensor(out_features).uniform_(-5, -4))
-        # Use the reparameterised Gaussian
-        self.bias = Gaussian(self.bias_mu, self.bias_rho)
+        self.bias = Gaussian(self.bias_mu, self.bias_rho)  # Use the reparameterised Gaussian
+
+        # # Prior distributions
+        # PI = 0.5
+        # SIGMA_1 = torch.FloatTensor([math.exp(-0)]).to(DEVICE)
+        # SIGMA_2 = torch.FloatTensor([math.exp(-6)]).to(DEVICE)
+        # self.weight_prior = ScaleMixtureGaussian(PI, SIGMA_1, SIGMA_2)
+        # self.bias_prior = ScaleMixtureGaussian(PI, SIGMA_1, SIGMA_2)
+
         # Prior distributions
-        PI = 0.5
-        SIGMA_1 = torch.FloatTensor([math.exp(-0)]).to(DEVICE)
-        SIGMA_2 = torch.FloatTensor([math.exp(-6)]).to(DEVICE)
-        self.weight_prior = ScaleMixtureGaussian(PI, SIGMA_1, SIGMA_2)
-        self.bias_prior = ScaleMixtureGaussian(PI, SIGMA_1, SIGMA_2)
+        self.weight_prior = weight_prior
+        self.bias_prior = bias_prior if bias_prior is not None else weight_prior
+
         self.log_prior = 0
         self.log_variational_posterior = 0
 
@@ -174,14 +142,18 @@ class BayesianLinear(nn.Module):
             # Otherwise, we return the means
             weight = self.weight.mu
             bias = self.bias.mu
+
         if self.training or calculate_log_probs:
             # Update the prior and variational posterior based on the samples
-            self.log_prior = self.weight_prior.log_prob(weight) + self.bias_prior.log_prob(bias)
+            b = self.weight_prior.log_prob(weight)
+            a = self.weight_prior.log_prob(weight).sum()
+            self.log_prior = self.weight_prior.log_prob(weight).sum() + self.bias_prior.log_prob(bias).sum()
             self.log_variational_posterior = self.weight.log_prob(weight) + self.bias.log_prob(bias)
         else:
             # No samples were taken, so zero the prior and variational posterior
             self.log_prior = 0
             self.log_variational_posterior = 0
+
         return F.linear(input, weight, bias)
 
 
@@ -190,7 +162,7 @@ class MLP_Bayesian(nn.Module):
     MLP model with a Bayesian Linear function.
     """
 
-    def __init__(self, layer_dims_list, activation_function='relu'):
+    def __init__(self, layer_dims_list, weight_prior, bias_prior, activation_function='relu'):
         """
         Constructor
 
@@ -206,7 +178,7 @@ class MLP_Bayesian(nn.Module):
         self.activation_function = activation_function
         assert len(layer_dims_list) > 1, "Dimensions of at least two layers (input and output) need to be specified"
         # Layers
-        self.layers = nn.ModuleList([BayesianLinear(layer_dims_list[i - 1], layer_dims_list[i])
+        self.layers = nn.ModuleList([BayesianLinear(layer_dims_list[i - 1], layer_dims_list[i], weight_prior, bias_prior)
                                      for i in range(1, len(layer_dims_list))])
 
     def forward(self, x, sample=True):
@@ -230,8 +202,9 @@ class MLP_Bayesian(nn.Module):
         return output
 
 
+
 class PINN_Bayesian(nn.Module):
-    def __init__(self, layer_dims_list, activation_function='relu'):
+    def __init__(self, layer_dims_list, weight_prior, bias_prior, activation_function='relu'):
         """
         Constructor
 
@@ -246,7 +219,7 @@ class PINN_Bayesian(nn.Module):
         # variational posterior
         self.n_mc_samples = 1
         # Model
-        self.u_model = MLP_Bayesian(layer_dims_list, activation_function=activation_function)
+        self.u_model = MLP_Bayesian(layer_dims_list, weight_prior, bias_prior, activation_function=activation_function)
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.u_model.to(self.device)
 
@@ -285,8 +258,13 @@ class PINN_Bayesian(nn.Module):
         :param noise_tol: the standard deviation of the distribution
         :return: the log likelihood of the data given the model (scalar)
         """
-        log_gauss = (-math.log(math.sqrt(2 * math.pi * sigma))
-                     - ((y - y_hat) ** 2) / (2 * sigma)).sum()
+
+        if isinstance(sigma, (int, float)):
+            log_gauss = (-math.log(math.sqrt(2 * math.pi * sigma))
+                         - ((y - y_hat) ** 2) / (2 * sigma)).sum()
+        else:
+            log_gauss = (-torch.log(torch.sqrt(2 * torch.pi * sigma))
+                         - ((y - y_hat) ** 2) / (2 * sigma)).sum()
         return log_gauss
 
     def forward(self, t, x, training=True):
@@ -304,19 +282,33 @@ class PINN_Bayesian(nn.Module):
         # Compute u_t using the neural network
         # xt = torch.cat([x,t], dim=1).to(self.device)
         xt = torch.cat((x, t), dim=1).to(self.device).requires_grad_(True)  # check if xt as input is OK?
-        u = self.u_model(xt, sample=True)
-        # u, _ = self.u_model(xt, sample=True)
+        output = self.u_model(xt, sample=True)
 
-        if training:
-            grads = torch.autograd.grad(u, xt, create_graph=True, retain_graph=True, grad_outputs=torch.ones_like(u))
-            u_t = grads[0][:, 1:2]
-            u_x = grads[0][:, 0:1]
-            u_xx = torch.autograd.grad(u_x, xt, create_graph=True, retain_graph=True, grad_outputs=torch.ones_like(u_x))[0][:, 0:1]
+        if self.layer_dims_list[-1] == 2:
+            u = output[:, 0]
+            raw_var = output[:, 1]
+            var = F.softplus(raw_var) + 1e-6
+            if training:
+                grads = torch.autograd.grad(u, xt, create_graph=True, retain_graph=True, grad_outputs=torch.ones_like(u))
+                u_t = grads[0][:, 1:2]
+                u_x = grads[0][:, 0:1]
+                u_xx = torch.autograd.grad(u_x, xt, create_graph=True, retain_graph=True, grad_outputs=torch.ones_like(u_x))[0][:, 0:1]
+                return u, var, u_t, u_x, u_xx
 
-            return u, u_t, u_x, u_xx
+            else:
+                return u, var
+
         else:
-            return u
+            u = output
+            if training:
+                grads = torch.autograd.grad(u, xt, create_graph=True, retain_graph=True, grad_outputs=torch.ones_like(u))
+                u_t = grads[0][:, 1:2]
+                u_x = grads[0][:, 0:1]
+                u_xx = torch.autograd.grad(u_x, xt, create_graph=True, retain_graph=True, grad_outputs=torch.ones_like(u_x))[0][:, 0:1]
+                return u, u_t, u_x, u_xx
 
+            else:
+                return u
 
     def fit(self, T_, A_, O_, K_, weight_ic, weight_bcu, weight_bcd, weight_res, n_epochs=1000,
             lr=1e-3, check_path=None, history_path=None, verbose=True, optimizer_2=None, n2_epochs=5000):
@@ -324,11 +316,11 @@ class PINN_Bayesian(nn.Module):
         delete_all_files(cfg.ckpt_path)
         delete_all_files(cfg.his_path)
 
-        # if optimizer_2 is not None:
-        #     optimizer2 = optim.LBFGS(self.parameters(), lr=lr / 10)
-        #     nepochs = n_epochs + n2_epochs
-        # else:
-        #     nepochs = n_epochs
+        if optimizer_2 is not None:
+            optimizer2 = optim.LBFGS(self.parameters(), lr=lr / 10)
+            nepochs = n_epochs + n2_epochs
+        else:
+            nepochs = n_epochs
 
         Nc = 2000  # number of collocation points to be evaluated the model; 100
         N0 = 100  # number of initial condition samples; 10
@@ -369,8 +361,13 @@ class PINN_Bayesian(nn.Module):
             u0 = abs(O_[0] - A_[0]) * torch.tensor(x0) + min(O_[0], A_[0])
 
             # ! Initial conditions loss
-            u0_hat, _, _, _ = self(torch.zeros_like(x0), x0)  # t=0
-            loglik_i = self.gaussian_log_likelihood(u0_hat, u0.to(self.device), sigma_i)
+            if self.layer_dims_list[-1] == 2:
+                u0_hat, u0_var, _, _, _ = self(torch.zeros_like(x0), x0)  # t=0
+                loglik_i = self.gaussian_log_likelihood(u0_hat, u0.to(self.device), u0_var)
+            else:
+                u0_hat, _, _, _ = self(torch.zeros_like(x0), x0)  # t=0
+                loglik_i = self.gaussian_log_likelihood(u0_hat, u0.to(self.device), sigma_i)
+
 
             # ! Collocation Points
             x_rand = torch.rand(Nc, 1)
@@ -378,13 +375,26 @@ class PINN_Bayesian(nn.Module):
             # t_rand_idx = torch.sort(t_rand_idx[:,0])
             # t_rand = torch.index_select(T_,0,t_rand_idx[:,0])
             tau_rand = torch.index_select(T_, 0, t_rand_idx[:, 0])  # t_rand_idx #lambda_factor * t_rand
-            u, u_t, u_x, u_xx = self(tau_rand, x_rand)
+            if self.layer_dims_list[-1] == 2:
+                u_hat, u_var, u_t, u_x, u_xx = self(tau_rand, x_rand)
+            else:
+                u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
+
 
             # ! Boundary condition losses
             t_bc = torch.randint(MAX_TIME_RANGE_IDX, (Nbc, 1), device=self.device)
             tau_rand_bc = T_  # torch.index_select(T_,0,t_bc[:,0]) #t_bc #lambda_factor * t_bc
-            u_down, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
-            u_up, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
+            if self.layer_dims_list[-1] == 2:
+                u_up, u_up_var, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
+                u_down, u_down_var, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
+                loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, u_up_var)
+                loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, u_down_var)
+            else:
+                u_up, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
+                u_down, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
+                loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, sigma_bcu)
+                loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, sigma_bcd)
+
             # u_bc = u_down + u_up #= (u_down - torch.index_select(A_,0,t_bc[:,0],)) + (u_up - torch.index_select(O_,0,t_bc[:,0])) #0
             A_sel = torch.index_select(A_, 0, t_bc[:, 0])
             K_sel = torch.index_select(K_, 0, t_bc[:, 0])
@@ -394,8 +404,6 @@ class PINN_Bayesian(nn.Module):
             O_u = torch.index_select(O_, 0, t_rand_idx[:, 0])
             # loglik_bc_d = self.gaussian_log_likelihood(u_down, A_sel, sigma_bcu)
             # loglik_bc_u = self.gaussian_log_likelihood(u_up, O_sel, sigma_bcd)
-            loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, sigma_bcu)
-            loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, sigma_bcd)
             # loglik_bc = self.gaussian_log_likelihood(u_bc, torch.zeros_like(u_bc, device=self.device), sigma_bc)
             # loglik_bc_r = self.gaussian_log_likelihood(u_right, torch.zeros_like(u_t, device=self.device), sigma_bc)
 
@@ -404,9 +412,12 @@ class PINN_Bayesian(nn.Module):
             param_h = 1000 / 1000  # 000 #1000/1000
             k = K_u  # K_ #HEATING TEST...
             a = A_u  # A_ #TAMB #FACTORY TEST...
-            pde = ((0.910 * 1.960) / param_k) * u_t - u_xx - (0.846 + k ** 2 * 9.8 - (param_h / 1000) * (u - a)) / param_k
+            pde = ((0.910 * 1.960) / param_k) * u_t - u_xx - (0.846 + k ** 2 * 9.8 - (param_h / 1000) * (u_hat - a)) / param_k
             # pde=(u_t - (alpha/lambda_factor)*u_xx)
-            loglik_f = self.gaussian_log_likelihood(pde, torch.zeros_like(pde, device=self.device), sigma_f)
+            if self.layer_dims_list[-1] == 2:
+                loglik_f = self.gaussian_log_likelihood(pde, torch.zeros_like(pde, device=self.device), u_var)
+            else:
+                loglik_f = self.gaussian_log_likelihood(pde, torch.zeros_like(pde, device=self.device), sigma_f)
 
             # ! Total log likelihood
             log_likelihood = weight_ic * loglik_i + weight_res * loglik_f + weight_bcu * loglik_bc_u + weight_bcd * loglik_bc_d
@@ -417,7 +428,6 @@ class PINN_Bayesian(nn.Module):
             kl_loss = (log_var_post - log_prior) / num_batches
             # ? Negative evidence lower bound
             elbo = kl_loss - log_likelihood
-            # kontuz balio negatiboak dauzkate log_prior eta log_likhd
 
             elbo.backward()
             optimizer.step()
@@ -461,45 +471,65 @@ class PINN_Bayesian(nn.Module):
 
         return history
 
-    # def evaluate(self, x_test, mc_iterations=100):
-    #     with torch.no_grad():
-    #         outputs, _ = self(x_test, num_samples=mc_iterations)
-    #
-    #         # Separate mean and variance predictions
-    #         pred_means = outputs[..., 0]
-    #         pred_vars = outputs[..., 1]
-    #
-    #         # Epistemic uncertainty (variance of mean predictions)
-    #         prediction_mean = pred_means.mean(dim=0)
-    #         epistemic_variance = pred_means.var(dim=0)
-    #
-    #         # Aleatoric uncertainty (average of the predicted variances)
-    #         aleatoric_variance = pred_vars.mean(dim=0)
-    #
-    #         # Total uncertainty (law of total variance)
-    #         total_variance = epistemic_variance + aleatoric_variance
-    #
-    #     return {
-    #         'Pred_mean': np.squeeze(prediction_mean),
-    #         'Epistemic': np.squeeze(np.sqrt(epistemic_variance)),
-    #         'Aleatoric': np.squeeze(np.sqrt(aleatoric_variance)),
-    #         'Total_Unc': np.squeeze(np.sqrt(total_variance))
-    #     }
-
 
     def evaluate(self, tau_test, x_test, mc_iterations=100, res_x_num=80):
         RES_X_NUM = res_x_num
-        with torch.no_grad():
-            u = np.zeros((mc_iterations, RES_X_NUM))
-            tau = torch.tensor([[tau_test]])
-            tau = tau.repeat(RES_X_NUM, 1)
-            for i in range(mc_iterations):
-                u_ = self(tau, x_test, training=False)
-                u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
 
-            u_mean = np.mean(u, axis=0)
-            u_std = np.std(u, axis=0)
-            return u_mean, u_std
+        if self.layer_dims_list[-1] == 2:
+            with torch.no_grad():
+                u = np.zeros((mc_iterations, RES_X_NUM))
+                var = np.zeros((mc_iterations, RES_X_NUM))
+                tau = torch.tensor([[tau_test]])
+                tau = tau.repeat(RES_X_NUM, 1)
+                for i in range(mc_iterations):
+                    u_, var_ = self(tau, x_test, training=False)
+                    u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
+                    var[i, :] = var_.reshape((RES_X_NUM)).detach().cpu().numpy()
+
+                Pred_mean = np.mean(u, axis=0)
+                Epistemic = np.var(u, axis=0)  # Epistemic variance (units: squared)
+                Epistemic_std = np.std(u, axis=0)  # Epistemic uncertainty (variance of mean predictions)
+                Aleatoric = np.mean(var, axis=0)  # Aleatoric uncertainty (average of the predicted variances)
+                Aleatoric_std = np.sqrt(Aleatoric)  # Aleatoric std (same units as `Pred_mean`)
+                total_variance = Epistemic_std + Aleatoric_std  # Total uncertainty (law of total variance)
 
 
+                return {
+                        'Pred_mean': Pred_mean,
+                        'Epistemic': Epistemic_std,
+                        'Aleatoric': Aleatoric_std,
+                        'Total_Unc': total_variance
+                    }
+        else:
+            with torch.no_grad():
+                u = np.zeros((mc_iterations, RES_X_NUM))
+                tau = torch.tensor([[tau_test]])
+                tau = tau.repeat(RES_X_NUM, 1)
+                for i in range(mc_iterations):
+                    u_ = self(tau, x_test, training=False)
+                    u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
+
+                Pred_mean = np.mean(u, axis=0)
+                Epistemic = np.var(u, axis=0)  # Epistemic variance (units: squared)
+                Epistemic_std = np.std(u, axis=0)  # Epistemic uncertainty (variance of mean predictions)
+
+                return {
+                    'Pred_mean': Pred_mean,
+                    'Epistemic': Epistemic_std,
+                }
+
+
+    # def evaluate(self, tau_test, x_test, mc_iterations=100, res_x_num=80):
+    #     RES_X_NUM = res_x_num
+    #     with torch.no_grad():
+    #         u = np.zeros((mc_iterations, RES_X_NUM))
+    #         tau = torch.tensor([[tau_test]])
+    #         tau = tau.repeat(RES_X_NUM, 1)
+    #         for i in range(mc_iterations):
+    #             u_, var_ = self(tau, x_test, training=False)
+    #             u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
+    #
+    #         u_mean = np.mean(u, axis=0)
+    #         u_std = np.std(u, axis=0)
+    #         return u_mean, u_std
 

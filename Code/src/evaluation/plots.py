@@ -106,6 +106,66 @@ def plot_sol_conf(results_df, img_path=None):
     plt.tight_layout()
     plt.close()
 
+def plot_sol_conf_epistemic(results_df, img_path=None):
+    instants = results_df['Instant'].unique()
+
+    full_mean = None
+    full_true = None
+
+
+    for instant in instants:
+        instant_data = results_df[results_df['Instant'] == instant]
+        instant_data = instant_data.sort_values('X')
+
+        if full_mean is None:
+            full_mean = np.array( instant_data["Pred_mean"] )
+            full_true = np.array(instant_data["Ground_truth"])
+        else:
+            full_mean = np.vstack( ( full_mean, np.array(instant_data["Pred_mean"]) ) )
+            full_true = np.vstack( ( full_mean, np.array(instant_data["Ground_truth"]) ) )
+
+
+        plt.figure(figsize=(12, 8))
+        plt.plot(instant_data["X"], instant_data["Ground_truth"], 'r-', linewidth=2, label='Ground Truth')
+        plt.plot(instant_data["X"], instant_data["Pred_mean"], 'b-', linewidth=2, label='Predictive Mean')
+        plt.fill_between(
+            instant_data["X"],
+            instant_data['Pred_mean'] - 2 * instant_data['Total_Unc'],
+            instant_data['Pred_mean'] + 2 * instant_data['Total_Unc'],
+            alpha=0.1, color='blue', edgecolor='darkblue', linewidth=0.5,
+            label='Total Unc. (2σ)'
+        )
+
+        plt.title(f'1D Heat Equation at t = {instant:.1e}', fontsize=14, pad=20)
+        plt.xlabel('Position (x)', fontsize=12, labelpad=10)
+        plt.ylabel('Temperature', fontsize=12, labelpad=10)
+        plt.grid(True, linestyle='--', alpha=0.5)
+        plt.legend(fontsize=10, loc='upper right', framealpha=1)
+        plt.xlim(instant_data["X"].min(), instant_data["X"].max())
+        plt.ylim(
+            min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
+            max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
+        )
+        plt.savefig(f"{img_path}/instant_{instant:.4f}.png")
+        plt.tight_layout()
+        plt.close()
+    plt.figure(figsize=(12, 8))
+    plt.title(f'1D Heat Equation heatmap', fontsize=14, pad=20)
+    plt.xlabel('Position (x)', fontsize=12, labelpad=10)
+    plt.ylabel('Time', fontsize=12, labelpad=10)
+    #plt.grid(True, linestyle='--', alpha=0.5)
+    plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    im = plt.imshow(full_mean.T)
+    cbar = plt.colorbar(im)
+    #plt.xlim(instant_data["X"].min(), instant_data["X"].max())
+    #plt.ylim(
+    #    min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
+    #    max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
+    #)
+    plt.savefig(f"{img_path}/heatmap.png")
+    plt.tight_layout()
+    plt.close()
+
 
 
 def model_cal_sharp(results_df, results_path):
