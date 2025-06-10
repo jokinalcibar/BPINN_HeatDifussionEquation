@@ -183,7 +183,7 @@ class Pipeline:
 
         delete_all_files(cfg.results_path)
         # MAX_TIME_RANGE_IDX = 5759
-        MAX_TIME_RANGE_IDX = 600
+        MAX_TIME_RANGE_IDX = 5760
         RES_X_NUM = 80
 
         all_results = []
@@ -193,7 +193,7 @@ class Pipeline:
         #     instants = list(range(0, len(self.time), 60))
         # instants = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
 
-        instants = list(range(0, int(MAX_TIME_RANGE_IDX) + 1, 60))
+        instants = list(range(0, len(self.T_), 6))
 
         x = torch.linspace(0, 1, RES_X_NUM).reshape(-1, 1)
         start_time = time.time()
@@ -299,10 +299,10 @@ if __name__ == '__main__':
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
 
-        params = {"prior": "Horseshoe", "epochs": 1000, "batch_size": 8, "nn_architecture": [2, 32, 2],
+        params = {"prior": "Horseshoe", "epochs": 15000, "batch_size": 8, "nn_architecture": [2, 20, 20, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
-                  "mc_inference": 10, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": "LBFGS",
-                  "n2_epochs": 5000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.0005
+                  "mc_inference": 10, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": None,
+                  "n2_epochs": 5000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.005
                   }
         pipeline = Pipeline(params)
         pipeline.load_data()

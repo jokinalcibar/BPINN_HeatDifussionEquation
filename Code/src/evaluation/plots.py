@@ -122,7 +122,7 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
             full_true = np.array(instant_data["Ground_truth"])
         else:
             full_mean = np.vstack( ( full_mean, np.array(instant_data["Pred_mean"]) ) )
-            full_true = np.vstack( ( full_mean, np.array(instant_data["Ground_truth"]) ) )
+            full_true = np.vstack( ( full_true, np.array(instant_data["Ground_truth"]) ) )
 
 
         plt.figure(figsize=(12, 8))
@@ -153,16 +153,32 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     plt.title(f'1D Heat Equation heatmap', fontsize=14, pad=20)
     plt.xlabel('Position (x)', fontsize=12, labelpad=10)
     plt.ylabel('Time', fontsize=12, labelpad=10)
-    #plt.grid(True, linestyle='--', alpha=0.5)
     plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(full_mean.T)
     cbar = plt.colorbar(im)
-    #plt.xlim(instant_data["X"].min(), instant_data["X"].max())
-    #plt.ylim(
-    #    min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
-    #    max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
-    #)
     plt.savefig(f"{img_path}/heatmap.png")
+    plt.tight_layout()
+    plt.close()
+
+    plt.figure(figsize=(12, 8))
+    plt.title(f'1D Heat FEM heatmap', fontsize=14, pad=20)
+    plt.xlabel('Position (x)', fontsize=12, labelpad=10)
+    plt.ylabel('Time', fontsize=12, labelpad=10)
+    plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    im = plt.imshow(full_true.T)
+    cbar = plt.colorbar(im)
+    plt.savefig(f"{img_path}/heatmap_fem.png")
+    plt.tight_layout()
+    plt.close()
+
+    plt.figure(figsize=(12, 8))
+    plt.title(f'1D Heat difference heatmap', fontsize=14, pad=20)
+    plt.xlabel('Position (x)', fontsize=12, labelpad=10)
+    plt.ylabel('Time', fontsize=12, labelpad=10)
+    plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    im = plt.imshow((full_true-full_mean).T,cmap='rainbow')
+    cbar = plt.colorbar(im)
+    plt.savefig(f"{img_path}/heatmap_diff.png")
     plt.tight_layout()
     plt.close()
 
