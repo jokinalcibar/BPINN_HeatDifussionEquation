@@ -311,29 +311,30 @@ class PINN_Bayesian(nn.Module):
                 return u
 
     def fit(self, T_, A_, O_, K_, weight_ic, weight_bcu, weight_bcd, weight_res, n_epochs=1000,
-            lr=1e-3, check_path=None, history_path=None, verbose=True, optimizer_2=None, n2_epochs=5000):
+            lr=1e-3, check_path=None, history_path=None, verbose=True, optimizer_2=None, n_respoints=10000,
+            sigmaI=1.0,sigmaF=1.0,sigmaB=1.0):
 
         delete_all_files(cfg.ckpt_path)
         delete_all_files(cfg.his_path)
 
         if optimizer_2 is not None:
             optimizer2 = optim.LBFGS(self.parameters(), lr=lr / 10)
-            nepochs = n_epochs + n2_epochs
+            nepochs = n_epochs
         else:
             nepochs = n_epochs
 
-        Nc = 2000  # number of collocation points to be evaluated the model; 100
+        Nc = n_respoints #10000  # number of collocation points to be evaluated the model; 100
         N0 = 100  # number of initial condition samples; 10
         Nbc = 5760  # number of BC samples; 10
         PDE_X_NUM = 160
         RES_X_NUM = 80
-        MAX_TIME_RANGE_IDX = 5759  # int(T_[-1,0]) #max T value. Min is 0, same for K (max is 1.2).
+        MAX_TIME_RANGE_IDX = 5760  # int(T_[-1,0]) #max T value. Min is 0, same for K (max is 1.2).
         num_batches = 1
 
-        sigma_i = 1.0  # 1 / (2 * np.pi * 1000) #initial condition uncertainty
-        sigma_f = 1.0  # 0.1 #1 / (2 * np.pi * 1.0) #residual uncertainty - initially 1.0
-        sigma_bcu = 1.0  # 1 / (2 * np.pi * 1000) # BC uncertainty
-        sigma_bcd = 1.0  # 1 / (2 * np.pi * 1000) # BC uncertainty
+        sigma_i = sigmaI #0.5  # 1 / (2 * np.pi * 1000) #initial condition uncertainty
+        sigma_f = sigmaF #1.0  # 0.1 #1 / (2 * np.pi * 1.0) #residual uncertainty - initially 1.0
+        sigma_bcu = sigmaB #1.0  # 1 / (2 * np.pi * 1000) # BC uncertainty
+        sigma_bcd = sigmaB #1.0  # 1 / (2 * np.pi * 1000) # BC uncertainty
 
         best_loss = float('inf')
 
@@ -408,7 +409,7 @@ class PINN_Bayesian(nn.Module):
             # loglik_bc_r = self.gaussian_log_likelihood(u_right, torch.zeros_like(u_t, device=self.device), sigma_bc)
 
             # ! Physics log likelihood
-            param_k = 16 / 1000  # 1.691 #0.1691 #0.17 #0.1691
+            param_k = 50 / 1000  # 1.691 #0.1691 #0.17 #0.1691
             param_h = 1000 / 1000  # 000 #1000/1000
             k = K_u  # K_ #HEATING TEST...
             a = A_u  # A_ #TAMB #FACTORY TEST...

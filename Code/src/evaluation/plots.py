@@ -154,7 +154,9 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     plt.xlabel('Position (x)', fontsize=12, labelpad=10)
     plt.ylabel('Time', fontsize=12, labelpad=10)
     plt.legend(fontsize=10, loc='upper right', framealpha=1)
-    im = plt.imshow(full_mean.T)
+    im = plt.imshow(full_mean.T, interpolation='nearest', cmap='rainbow', 
+                   extent=[0,96, 0, 1.0], 
+                   origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
     plt.savefig(f"{img_path}/heatmap.png")
     plt.tight_layout()
@@ -165,7 +167,9 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     plt.xlabel('Position (x)', fontsize=12, labelpad=10)
     plt.ylabel('Time', fontsize=12, labelpad=10)
     plt.legend(fontsize=10, loc='upper right', framealpha=1)
-    im = plt.imshow(full_true.T)
+    im = plt.imshow(full_true.T, interpolation='nearest', cmap='rainbow', 
+                   extent=[0,96, 0, 1.0], 
+                   origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
     plt.savefig(f"{img_path}/heatmap_fem.png")
     plt.tight_layout()
@@ -177,11 +181,14 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     plt.ylabel('Time', fontsize=12, labelpad=10)
     plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow((full_true-full_mean).T,cmap='rainbow')
+    im = plt.imshow( abs(full_true-full_mean).T, interpolation='nearest', cmap='rainbow', 
+                   extent=[0,96, 0, 1.0], 
+                   origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
     plt.savefig(f"{img_path}/heatmap_diff.png")
     plt.tight_layout()
     plt.close()
-
+    return np.max( abs(full_true-full_mean) ),np.mean( abs(full_true-full_mean) )
 
 
 def model_cal_sharp(results_df, results_path):
