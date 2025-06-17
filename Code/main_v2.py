@@ -24,7 +24,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from torch.distributions import Normal, Laplace
 
-seed_value = 1234
+seed_value = 12345
 
 torch.manual_seed(seed_value)
 
@@ -178,6 +178,8 @@ class Pipeline:
         self.testing_time = end_time - start_time
 
         self.results = pd.concat(all_results, ignore_index=True)
+        if UNCERTAINTY_METRICS:
+            self.results_p = self.results[::10]
 
         self.logger.info(f"Evaluation completed in {self.testing_time:.2f} seconds.")
 
@@ -185,7 +187,8 @@ class Pipeline:
         self.logger.info("Getting metrics...")
         if UNCERTAINTY_METRICS:
             # Generate and save metrics
-            self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results)
+            #self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results)
+            self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results_p)
             metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
             metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
             metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
@@ -247,10 +250,10 @@ if __name__ == '__main__':
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
 
-        params = {"prior": "Horseshoe", "epochs": 15000, "batch_size": 8, "nn_architecture": [2,20, 20, 20, 20, 20, 1],
+        params = {"prior": "Horseshoe", "epochs": 15000, "batch_size": 8, "nn_architecture": [2, 50, 50, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 10, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": None,
-                  "n_respoints": 10000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.001,
+                  "n_respoints": 10000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.005,
                   "sigmaI" : 1.0, "sigmaF" : 1.0, "sigmaB" : 1.0
                   }
         pipeline = Pipeline(params)

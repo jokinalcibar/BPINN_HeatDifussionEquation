@@ -27,7 +27,7 @@ def plot_training_history(history, save_fig_path):
     plt.title('Training History')
     plt.legend()
     plt.grid(True)
-    fig.savefig(f"{save_fig_path}/training_losses.png")
+    fig.savefig(f"{save_fig_path}/training_losses.svg")
     # plt.show()
     plt.close(fig)
 
@@ -86,7 +86,7 @@ def plot_sol_conf(results_df, img_path=None):
             min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
             max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
         )
-        plt.savefig(f"{img_path}/instant_{instant:.4f}.png")
+        plt.savefig(f"{img_path}/instant_{instant:.4f}.svg")
         plt.tight_layout()
         plt.close()
     plt.figure(figsize=(12, 8))
@@ -102,7 +102,7 @@ def plot_sol_conf(results_df, img_path=None):
     #    min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
     #    max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
     #)
-    plt.savefig(f"{img_path}/heatmap.png")
+    plt.savefig(f"{img_path}/heatmap.svg")
     plt.tight_layout()
     plt.close()
 
@@ -110,6 +110,7 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     instants = results_df['Instant'].unique()
 
     full_mean = None
+    full_unc = None
     full_true = None
 
 
@@ -120,9 +121,11 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
         if full_mean is None:
             full_mean = np.array( instant_data["Pred_mean"] )
             full_true = np.array(instant_data["Ground_truth"])
+            full_unc = np.array(instant_data["Total_Unc"])
         else:
             full_mean = np.vstack( ( full_mean, np.array(instant_data["Pred_mean"]) ) )
             full_true = np.vstack( ( full_true, np.array(instant_data["Ground_truth"]) ) )
+            full_unc = np.vstack( ( full_unc, np.array(instant_data["Total_Unc"]) ) )
 
 
         plt.figure(figsize=(12, 8))
@@ -146,48 +149,76 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
             min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
             max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
         )
-        plt.savefig(f"{img_path}/instant_{instant:.4f}.png")
+        plt.savefig(f"{img_path}/instant_{instant:.4f}.svg")
         plt.tight_layout()
         plt.close()
     plt.figure(figsize=(12, 8))
     plt.title(f'1D Heat Equation heatmap', fontsize=14, pad=20)
-    plt.xlabel('Position (x)', fontsize=12, labelpad=10)
-    plt.ylabel('Time', fontsize=12, labelpad=10)
-    plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+    plt.xlabel('Time', fontsize=12, labelpad=10)
+    #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(full_mean.T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    plt.savefig(f"{img_path}/heatmap.png")
+    plt.savefig(f"{img_path}/heatmap.svg")
     plt.tight_layout()
     plt.close()
 
     plt.figure(figsize=(12, 8))
     plt.title(f'1D Heat FEM heatmap', fontsize=14, pad=20)
-    plt.xlabel('Position (x)', fontsize=12, labelpad=10)
-    plt.ylabel('Time', fontsize=12, labelpad=10)
-    plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+    plt.xlabel('Time', fontsize=12, labelpad=10)
+    #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(full_true.T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    plt.savefig(f"{img_path}/heatmap_fem.png")
+    plt.savefig(f"{img_path}/heatmap_fem.svg")
+    plt.tight_layout()
+    plt.close()
+
+    plt.figure(figsize=(12, 8))
+    plt.title(f'1D Heat uncertainty heatmap', fontsize=14, pad=20)
+    plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+    plt.xlabel('Time', fontsize=12, labelpad=10)
+    #plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    im = plt.imshow(full_unc.T, interpolation='nearest', cmap='rainbow', 
+                   extent=[0,96, 0, 1.0], 
+                   origin='lower', aspect='auto')
+    cbar = plt.colorbar(im)
+    plt.savefig(f"{img_path}/heatmap_std.svg")
     plt.tight_layout()
     plt.close()
 
     plt.figure(figsize=(12, 8))
     plt.title(f'1D Heat difference heatmap', fontsize=14, pad=20)
-    plt.xlabel('Position (x)', fontsize=12, labelpad=10)
-    plt.ylabel('Time', fontsize=12, labelpad=10)
-    plt.legend(fontsize=10, loc='upper right', framealpha=1)
-    im = plt.imshow((full_true-full_mean).T,cmap='rainbow')
+    plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+    plt.xlabel('Time', fontsize=12, labelpad=10)
+    #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow( abs(full_true-full_mean).T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    plt.savefig(f"{img_path}/heatmap_diff.png")
+    plt.savefig(f"{img_path}/heatmap_diff.svg")
     plt.tight_layout()
     plt.close()
+
+    uerror = np.clip(abs(full_true-full_mean)-(2*full_unc),0,None) 
+    npicp = np.count_nonzero( uerror )
+    plt.figure(figsize=(12, 8))
+    plt.title(f'1D Heat difference heatmap with uncertainty ' + str(npicp), fontsize=14, pad=20)
+    plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+    plt.xlabel('Time', fontsize=12, labelpad=10)
+    #plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    im = plt.imshow( uerror.T, interpolation='nearest', cmap='rainbow', 
+                   extent=[0,96, 0, 1.0], 
+                   origin='lower', aspect='auto')
+    cbar = plt.colorbar(im)
+    plt.savefig(f"{img_path}/heatmap_udiff.svg")
+    plt.tight_layout()
+    plt.close()
+
     return np.max( abs(full_true-full_mean) ),np.mean( abs(full_true-full_mean) )
 
 
@@ -208,7 +239,7 @@ def model_cal_sharp(results_df, results_path):
 
     # Adjust layout and save the figure
     plt.tight_layout()
-    plt.savefig(f"{results_path}/model_cal_sharp.png")
+    plt.savefig(f"{results_path}/model_cal_sharp.svg")
     plt.close(fig)
 
 
