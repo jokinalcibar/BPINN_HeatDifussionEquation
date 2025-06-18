@@ -106,13 +106,38 @@ def plot_sol_conf(results_df, img_path=None):
     plt.tight_layout()
     plt.close()
 
+def HST_from_TOT(K, v_theta_TOT_meas,
+                 D_Theta_TO_R=54.26, D_Theta_HST_R=15.1, tau_TO=266.8,
+                 tau_W=9.75, R=9800/842, y=1.6, x=0.8, k11=0.75,
+                 k21=2.32, k22=2.05, delta_T=1):
+    v_HST1_mTOT=[0]*len(K)
+    v_HST2_mTOT=[0]*len(K)
+    v_HST_mTOT=[0]*len(K)
+    v_D_HST_mTOT=[0]*len(K)
+
+    v_HST1_mTOT[0]=Init_HST_1(K[0], k21, D_Theta_HST_R, y)
+    v_HST2_mTOT[0]=Init_HST_2(K[0], k21, D_Theta_HST_R, y)
+    v_D_HST_mTOT[0] = v_HST1_mTOT[0] - v_HST2_mTOT[0]
+    v_HST_mTOT[0] = v_theta_TOT_meas[0] + v_D_HST_mTOT[0]
+
+    for i in range(len(K)-1):
+        v_HST1_mTOT[i+1] = v_HST1_mTOT[i] + Delta_HST1(v_HST1_mTOT[i], K[i+1], delta_T, D_Theta_HST_R, y, tau_W, k22, k21)
+        v_HST2_mTOT[i+1] = v_HST2_mTOT[i] + Delta_HST2(v_HST2_mTOT[i], K[i+1], delta_T, D_Theta_HST_R, y, tau_TO, k22, k21)
+        v_D_HST_mTOT[i+1] = v_HST1_mTOT[i+1] - v_HST2_mTOT[i+1]
+        v_HST_mTOT[i+1] = v_theta_TOT_meas[i+1] + v_D_HST_mTOT[i+1]
+    return v_HST_mTOT
+
+def FAA_from_HST(hst):
+    result = 2**((hst - 98)/6)
+    return result
+
 def plot_sol_conf_epistemic(results_df, img_path=None):
     instants = results_df['Instant'].unique()
 
     full_mean = None
     full_unc = None
     full_true = None
-
+    full_vanilla = None
 
     for instant in instants:
         instant_data = results_df[results_df['Instant'] == instant]
@@ -122,36 +147,40 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
             full_mean = np.array( instant_data["Pred_mean"] )
             full_true = np.array(instant_data["Ground_truth"])
             full_unc = np.array(instant_data["Total_Unc"])
+            full_vanilla = np.array(instant_data["Vanilla"])
         else:
             full_mean = np.vstack( ( full_mean, np.array(instant_data["Pred_mean"]) ) )
             full_true = np.vstack( ( full_true, np.array(instant_data["Ground_truth"]) ) )
             full_unc = np.vstack( ( full_unc, np.array(instant_data["Total_Unc"]) ) )
+            full_vanilla = np.vstack((full_vanilla, np.array(instant_data["Vanilla"])))
+        if instant % 30 == 0:
+            plt.figure(figsize=(12, 8))
+            plt.plot(instant_data["X"], instant_data["Ground_truth"], 'r-', linewidth=2, label='Ground Truth')
+            plt.plot(instant_data["X"], instant_data["Vanilla"], 'o-', linewidth=2, label='Vanilla PINN')
+            plt.plot(instant_data["X"], instant_data["Pred_mean"], 'b-', linewidth=2, label='Predictive Mean')
+            plt.fill_between(
+                instant_data["X"],
+                instant_data['Pred_mean'] - 2 * instant_data['Total_Unc'],
+                instant_data['Pred_mean'] + 2 * instant_data['Total_Unc'],
+                alpha=0.1, color='blue', edgecolor='darkblue', linewidth=0.5,
+                label='Total Unc. (2σ)'
+            )
 
-
-        plt.figure(figsize=(12, 8))
-        plt.plot(instant_data["X"], instant_data["Ground_truth"], 'r-', linewidth=2, label='Ground Truth')
-        plt.plot(instant_data["X"], instant_data["Pred_mean"], 'b-', linewidth=2, label='Predictive Mean')
-        plt.fill_between(
-            instant_data["X"],
-            instant_data['Pred_mean'] - 2 * instant_data['Total_Unc'],
-            instant_data['Pred_mean'] + 2 * instant_data['Total_Unc'],
-            alpha=0.1, color='blue', edgecolor='darkblue', linewidth=0.5,
-            label='Total Unc. (2σ)'
-        )
-
-        plt.title(f'1D Heat Equation at t = {instant:.1e}', fontsize=14, pad=20)
-        plt.xlabel('Position (x)', fontsize=12, labelpad=10)
-        plt.ylabel('Temperature', fontsize=12, labelpad=10)
-        plt.grid(True, linestyle='--', alpha=0.5)
-        plt.legend(fontsize=10, loc='upper right', framealpha=1)
-        plt.xlim(instant_data["X"].min(), instant_data["X"].max())
-        plt.ylim(
-            min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
-            max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
-        )
-        plt.savefig(f"{img_path}/instant_{instant:.4f}.svg")
-        plt.tight_layout()
-        plt.close()
+            plt.title(f'1D Heat Equation at t = {instant:.1e}', fontsize=14, pad=20)
+            plt.xlabel('Position (x)', fontsize=12, labelpad=10)
+            plt.ylabel('Temperature', fontsize=12, labelpad=10)
+            plt.grid(True, linestyle='--', alpha=0.5)
+            plt.legend(fontsize=10, loc='upper right', framealpha=1)
+            plt.xlim(instant_data["X"].min(), instant_data["X"].max())
+            plt.ylim(
+                min(instant_data["Ground_truth"].min(), instant_data["Vanilla"].min(),
+                        (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
+                max(instant_data["Ground_truth"].max(), instant_data["Vanilla"].max(),
+                    (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
+            )
+            plt.savefig(f"{img_path}/instant_{instant:.4f}.svg")
+            plt.tight_layout()
+            plt.close()
     plt.figure(figsize=(12, 8))
     plt.title(f'1D Heat Equation heatmap', fontsize=14, pad=20)
     plt.ylabel('Position (x)', fontsize=12, labelpad=10)
@@ -216,6 +245,28 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
     plt.savefig(f"{img_path}/heatmap_udiff.svg")
+    plt.tight_layout()
+    plt.close()
+
+    meanHST = np.full_like(full_mean.T,-666)
+    #meanFAA = np.full_like(meanTOT,-333)
+    #meanFAA_ACC = np.full_like(meanTOT,-1)
+    #for idx, col in full_mean.T.items():
+    #    if idx == 'Unnamed: 0':
+    #        continue
+    #    meanHST[:,int(idx)] = HST_from_TOT(self.K_, col.to_numpy())
+    #    meanFAA[:,int(idx)] = np.array(list(map(FAA_from_HST,meanHST[:,int(idx)])))
+    #    meanFAA_ACC[:,int(idx)] = np.cumsum(meanFAA[:,int(idx)])
+    plt.figure(figsize=(12, 8))
+    plt.title(f'1D HST heatmap', fontsize=14, pad=20)
+    plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+    plt.xlabel('Time', fontsize=12, labelpad=10)
+    #plt.legend(fontsize=10, loc='upper right', framealpha=1)
+    im = plt.imshow( meanHST, interpolation='nearest', cmap='rainbow',
+                   extent=[0,96, 0, 1.0],
+                   origin='lower', aspect='auto')
+    cbar = plt.colorbar(im)
+    plt.savefig(f"{img_path}/heatmap_hst.svg")
     plt.tight_layout()
     plt.close()
 

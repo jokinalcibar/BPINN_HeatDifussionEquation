@@ -39,7 +39,7 @@ import configs.config as cfg
 from src.utils.file_processing import delete_all_files
 
 HOUR = False
-UNCERTAINTY_METRICS = False
+UNCERTAINTY_METRICS = True
 
 
 class Pipeline:
@@ -77,9 +77,11 @@ class Pipeline:
     def load_data(self, lambda_factor=0.05):
         self.logger.info("Loading data...")
 
-        FEM_FILE = './data/raw/FEM81X5760.csv'
-        self.y_fem = pd.read_csv(cfg.fem_path).to_numpy(dtype=np.float32)
-        #
+        self.y_fem = pd.read_csv(cfg.fem_path,header=None).to_numpy(dtype=np.float32)
+        df = pd.read_csv(cfg.vanilla_path)#.to_numpy(dtype=np.float32)
+        df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
+        self.y_vanilla = df.to_numpy(dtype=np.float32)
+        #print("y_vanilla", self.y_vanilla.shape)
 
         T_, O_, A_, K_ = load_data_op(file_path=cfg.op_data_path)
 
@@ -135,7 +137,7 @@ class Pipeline:
         self.logger.info("Evaluating model...")
 
         delete_all_files(cfg.results_path)
-        RES_X_NUM = 80
+        RES_X_NUM = 81
 
         all_results = []
 
@@ -144,6 +146,7 @@ class Pipeline:
         x = torch.linspace(0, 1, RES_X_NUM).reshape(-1, 1)
         start_time = time.time()
         for instant in instants:
+            K_now = self.K_[instant]
             # tau_ = self.time[instant] #self.params["lambda_factor"] * instant
             # tau = torch.tensor([[tau_]]).repeat(80, 1)
             # inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
@@ -152,6 +155,7 @@ class Pipeline:
             results = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
             # results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
             u_true = self.y_fem[:, instant]  # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
+            u_vanilla = self.y_vanilla[instant,:]  # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
             if self.params["nn_architecture"][-1] == 2:
                 instant_data = {
                     'Instant': instant,
@@ -160,19 +164,22 @@ class Pipeline:
                     'Total_Unc': results['Total_Unc'],
                     'Aleatoric': results['Aleatoric'],
                     'Epistemic': results['Epistemic'],
+                    'Vanilla': u_vanilla,
                     'Ground_truth': u_true
                 }
             else:
                 instant_data = {
                     'Instant': instant,
+                #    'Load' : K_now,
                     'X': x.squeeze().numpy(),
                     'Pred_mean': results['Pred_mean'],
                     'Total_Unc': results['Epistemic'],
+                    'Vanilla': u_vanilla,
                     'Ground_truth': u_true  # np.squeeze(u_true)
                 }
 
             all_results.append(pd.DataFrame(instant_data))
-            print("instant", instant)
+            #print("instant", instant)
 
         end_time = time.time()
         self.testing_time = end_time - start_time
@@ -252,8 +259,8 @@ if __name__ == '__main__':
 
         params = {"prior": "Horseshoe", "epochs": 15000, "batch_size": 8, "nn_architecture": [2, 50, 50, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
-                  "mc_inference": 10, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": None,
-                  "n_respoints": 10000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.005,
+                  "mc_inference": 50, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": None,
+                  "n_respoints": 10000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.0001,
                   "sigmaI" : 1.0, "sigmaF" : 1.0, "sigmaB" : 1.0
                   }
         pipeline = Pipeline(params)
