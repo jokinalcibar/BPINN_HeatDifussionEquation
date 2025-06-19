@@ -144,6 +144,7 @@ class Pipeline:
         RES_X_NUM = 81
 
         all_results = []
+        partial_results = []
 
         instants = list(range(0, len(self.T_), 1))
         # instants = list(range(0, len(self.T_), 4))
@@ -153,7 +154,7 @@ class Pipeline:
         start_time = time.time()
         for i, instant in enumerate(instants):
             print(f"Instant {i} evaluation")
-            K_now = self.K_[instant]
+            #K_now = self.K_[instant]
             # tau_ = self.time[instant] #self.params["lambda_factor"] * instant
             # tau = torch.tensor([[tau_]]).repeat(80, 1)
             # inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
@@ -186,7 +187,6 @@ class Pipeline:
                 }
 
             all_results.append(pd.DataFrame(instant_data))
-            # print("instant", instant)
 
         end_time = time.time()
         self.testing_time = end_time - start_time
@@ -195,7 +195,6 @@ class Pipeline:
         if UNCERTAINTY_METRICS:
             self.results_p = self.results[self.results["X"].isin([0.0, 0.25, 0.5, 0.75, 1.0])]
             self.results_p = self.results_p[self.results_p["Instant"] % 5 == 0]
-
 
         self.logger.info(f"Evaluation completed in {self.testing_time:.2f} seconds.")
 

@@ -251,6 +251,8 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     meanHST = np.full_like(full_mean.T,-666)
     #meanFAA = np.full_like(meanTOT,-333)
     #meanFAA_ACC = np.full_like(meanTOT,-1)
+    for idx in full_mean:
+        print(idx)
     #for idx, col in full_mean.T.items():
     #    if idx == 'Unnamed: 0':
     #        continue
@@ -258,11 +260,11 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     #    meanFAA[:,int(idx)] = np.array(list(map(FAA_from_HST,meanHST[:,int(idx)])))
     #    meanFAA_ACC[:,int(idx)] = np.cumsum(meanFAA[:,int(idx)])
     plt.figure(figsize=(12, 8))
-    plt.title(f'1D HST heatmap', fontsize=14, pad=20)
+    plt.title(f'1D vanilla PINN heatmap', fontsize=14, pad=20)
     plt.ylabel('Position (x)', fontsize=12, labelpad=10)
     plt.xlabel('Time', fontsize=12, labelpad=10)
     #plt.legend(fontsize=10, loc='upper right', framealpha=1)
-    im = plt.imshow( meanHST, interpolation='nearest', cmap='rainbow',
+    im = plt.imshow( full_vanilla.T, interpolation='nearest', cmap='rainbow',
                    extent=[0,96, 0, 1.0],
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
