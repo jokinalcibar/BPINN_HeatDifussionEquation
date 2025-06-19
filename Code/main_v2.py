@@ -9,25 +9,28 @@ Created on 5/2/25 at 12:32:37
 # mlflow ui --backend-store-uri "./Code/results/mlruns"
 # mlflow gc --backend-store-uri "./Code/results/mlruns"
 
-CUDA_VISIBLE_DEVICES="-1"
+CUDA_VISIBLE_DEVICES = "-1"
 
 import os
+
 os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
 os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
-#DEVICE = "cpu"
+# DEVICE = "cpu"
 import logging
 import time
 import torch
 
+import argparse
+from src.utils.automatic_execution import *
+
 import mlflow
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
-from torch.distributions import Normal, Laplace
+from torch.distributions import Laplace
 
 seed_value = 12345
 
 torch.manual_seed(seed_value)
-
 
 from src.data.preprocessing import load_data_op
 from src.evaluation.metrics import *
@@ -68,6 +71,8 @@ class Pipeline:
         self.results = None
         self.training_time = None
         self.testing_time = None
+        self.metric_time = None
+        self.results_p = None
         self.acc = None
         self.cal = None
         self.sharp = None
@@ -77,11 +82,11 @@ class Pipeline:
     def load_data(self, lambda_factor=0.05):
         self.logger.info("Loading data...")
 
-        self.y_fem = pd.read_csv(cfg.fem_path,header=None).to_numpy(dtype=np.float32)
-        df = pd.read_csv(cfg.vanilla_path)#.to_numpy(dtype=np.float32)
+        self.y_fem = pd.read_csv(cfg.fem_path, header=None).to_numpy(dtype=np.float32)
+        df = pd.read_csv(cfg.vanilla_path)  # .to_numpy(dtype=np.float32)
         df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
         self.y_vanilla = df.to_numpy(dtype=np.float32)
-        #print("y_vanilla", self.y_vanilla.shape)
+        # print("y_vanilla", self.y_vanilla.shape)
 
         T_, O_, A_, K_ = load_data_op(file_path=cfg.op_data_path)
 
@@ -115,7 +120,6 @@ class Pipeline:
             SIGMA_2 = torch.FloatTensor([math.exp(-6)]).to(DEVICE)
             prior_dist = ScaleMixtureGaussian(0.5, SIGMA_1, SIGMA_2)
 
-
         self.model = PINN_Bayesian(layer_dims_list=self.params["nn_architecture"],
                                    weight_prior=prior_dist, bias_prior=prior_dist,
                                    activation_function=self.params['activation'])
@@ -127,7 +131,7 @@ class Pipeline:
                                       n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path,
                                       optimizer_2=self.params["optimizer_2"], n_respoints=self.params["n_respoints"],
-                                      sigmaI=self.params["sigmaI"],sigmaF=self.params["sigmaF"],sigmaB=self.params["sigmaB"]
+                                      sigmaI=self.params["sigmaI"], sigmaF=self.params["sigmaF"], sigmaB=self.params["sigmaB"]
                                       )
         end_time = time.time()
         self.training_time = end_time - start_time  # Training time in seconds
@@ -142,10 +146,13 @@ class Pipeline:
         all_results = []
 
         instants = list(range(0, len(self.T_), 1))
+        # instants = list(range(0, len(self.T_), 4))
+
 
         x = torch.linspace(0, 1, RES_X_NUM).reshape(-1, 1)
         start_time = time.time()
-        for instant in instants:
+        for i, instant in enumerate(instants):
+            print(f"Instant {i} evaluation")
             K_now = self.K_[instant]
             # tau_ = self.time[instant] #self.params["lambda_factor"] * instant
             # tau = torch.tensor([[tau_]]).repeat(80, 1)
@@ -154,8 +161,8 @@ class Pipeline:
             # u_mean, u_std = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
             results = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
             # results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
-            u_true = self.y_fem[:, instant]  # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
-            u_vanilla = self.y_vanilla[instant,:]  # analytical_solution(x, tau_, self.params["alpha"], self.params["lambda_factor"]) #TODO true value is self.y_fem
+            u_true = self.y_fem[:, instant]
+            u_vanilla = self.y_vanilla[instant, :]
             if self.params["nn_architecture"][-1] == 2:
                 instant_data = {
                     'Instant': instant,
@@ -170,7 +177,7 @@ class Pipeline:
             else:
                 instant_data = {
                     'Instant': instant,
-                #    'Load' : K_now,
+                    #    'Load' : K_now,
                     'X': x.squeeze().numpy(),
                     'Pred_mean': results['Pred_mean'],
                     'Total_Unc': results['Epistemic'],
@@ -179,22 +186,25 @@ class Pipeline:
                 }
 
             all_results.append(pd.DataFrame(instant_data))
-            #print("instant", instant)
+            # print("instant", instant)
 
         end_time = time.time()
         self.testing_time = end_time - start_time
 
         self.results = pd.concat(all_results, ignore_index=True)
         if UNCERTAINTY_METRICS:
-            self.results_p = self.results[::10]
+            self.results_p = self.results[self.results["X"].isin([0.0, 0.25, 0.5, 0.75, 1.0])]
+            self.results_p = self.results_p[self.results_p["Instant"] % 5 == 0]
+
 
         self.logger.info(f"Evaluation completed in {self.testing_time:.2f} seconds.")
 
     def get_metrics(self):
         self.logger.info("Getting metrics...")
+        start_time = time.time()
         if UNCERTAINTY_METRICS:
             # Generate and save metrics
-            #self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results)
+            # self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results)
             self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results_p)
             metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
             metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
@@ -207,8 +217,11 @@ class Pipeline:
         if self.params["nn_architecture"][-1] == 2:
             plot_sol_conf(self.results, cfg.img_path)
         else:
-            self.diff_max,self.diff_mean = plot_sol_conf_epistemic(self.results, cfg.img_path)
+            self.diff_max, self.diff_mean = plot_sol_conf_epistemic(self.results, cfg.img_path)
 
+        end_time = time.time()
+        self.metric_time = end_time - start_time
+        self.logger.info(f"Metrics completed in {self.metric_time:.2f} seconds.")
 
     def mlflow_save_params_metrics(self):
         self.logger.info("Saving params...")
@@ -229,6 +242,7 @@ class Pipeline:
         # Log training and testing times
         mlflow.log_metric("training_time", self.training_time)
         mlflow.log_metric("testing_time", self.testing_time)
+        mlflow.log_metric("metric_time", self.metric_time)
 
     def mlflow_save_artifacts(self):
         self.logger.info("Saving additional artifacts...")
@@ -239,6 +253,13 @@ class Pipeline:
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', help='Path to config file (JSON/YAML)')
+    parser.add_argument('--params', help='JSON string of parameters')
+    args = parser.parse_args()
+
+
+
     logging.basicConfig(level=logging.INFO)
 
     # set the tracking uri to log runs on a tracking server
@@ -256,13 +277,17 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
-
-        params = {"prior": "Horseshoe", "epochs": 15000, "batch_size": 8, "nn_architecture": [2, 50, 50, 1],
-                  "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
-                  "mc_inference": 50, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": None,
-                  "n_respoints": 10000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.0001,
-                  "sigmaI" : 1.0, "sigmaF" : 1.0, "sigmaB" : 1.0
-                  }
+        if args.config:
+            params = load_params_from_file(args.config)
+        elif args.params:
+            params = json.loads(args.params)
+        else:
+            params = {"prior": "Horseshoe", "epochs": 15000, "batch_size": 8, "nn_architecture": [2, 50, 1],
+                      "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
+                      "mc_inference": 50, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": None,
+                      "n_respoints": 10000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.0001,
+                      "sigmaI": 1.0, "sigmaF": 1.0, "sigmaB": 1.0
+                      }
         pipeline = Pipeline(params)
         pipeline.load_data()
         pipeline.preprocessing()
@@ -272,4 +297,3 @@ if __name__ == '__main__':
         pipeline.get_metrics()
         pipeline.mlflow_save_params_metrics()
         pipeline.mlflow_save_artifacts()
-

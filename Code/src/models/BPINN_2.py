@@ -388,13 +388,13 @@ class PINN_Bayesian(nn.Module):
             if self.layer_dims_list[-1] == 2:
                 u_up, u_up_var, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
                 u_down, u_down_var, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
-                loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, u_up_var)
-                loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, u_down_var)
+                loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, u_down_var)
+                loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, u_up_var)
             else:
                 u_up, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
                 u_down, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
-                loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, sigma_bcu)
-                loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, sigma_bcd)
+                loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, sigma_bcd)
+                loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, sigma_bcu)
 
             # u_bc = u_down + u_up #= (u_down - torch.index_select(A_,0,t_bc[:,0],)) + (u_up - torch.index_select(O_,0,t_bc[:,0])) #0
             A_sel = torch.index_select(A_, 0, t_bc[:, 0])
