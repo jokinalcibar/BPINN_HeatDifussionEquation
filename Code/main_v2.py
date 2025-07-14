@@ -28,7 +28,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from torch.distributions import Laplace
 
-seed_value = 12345
+seed_value = 1234
 
 torch.manual_seed(seed_value)
 
@@ -131,6 +131,7 @@ class Pipeline:
                                       n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path,
                                       optimizer_2=self.params["optimizer_2"], n_respoints=self.params["n_respoints"],
+                                      n0_points=self.params["n0_points"],
                                       sigmaI=self.params["sigmaI"], sigmaF=self.params["sigmaF"], sigmaB=self.params["sigmaB"]
                                       )
         end_time = time.time()
@@ -216,7 +217,7 @@ class Pipeline:
         if self.params["nn_architecture"][-1] == 2:
             plot_sol_conf(self.results, cfg.img_path)
         else:
-            self.diff_max, self.diff_mean = plot_sol_conf_epistemic(self.results, cfg.img_path)
+            self.diff_max, self.diff_mean = plot_sol_conf_epistemic(self.results,self.K_, cfg.img_path)
 
         end_time = time.time()
         self.metric_time = end_time - start_time
@@ -281,10 +282,10 @@ if __name__ == '__main__':
         elif args.params:
             params = json.loads(args.params)
         else:
-            params = {"prior": "Horseshoe", "epochs": 15000, "batch_size": 8, "nn_architecture": [2, 50, 1],
+            params = {"prior": "Gaussian", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
                       "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                       "mc_inference": 50, "lambda_factor": 0.05, "alpha": 1.0, "optimizer_2": None,
-                      "n_respoints": 10000, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.0001,
+                      "n_respoints": 10000, "n0_points": 100, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0, "weight_res": 0.0001,
                       "sigmaI": 1.0, "sigmaF": 1.0, "sigmaB": 1.0
                       }
         pipeline = Pipeline(params)

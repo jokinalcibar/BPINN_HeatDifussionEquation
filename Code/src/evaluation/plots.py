@@ -5,9 +5,11 @@ Created on 5/9/25 at 12:44:35
 
 @author: jalcibar
 """
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import uncertainty_toolbox as uct
+import pandas as pd
 
 
 
@@ -106,6 +108,25 @@ def plot_sol_conf(results_df, img_path=None):
     plt.tight_layout()
     plt.close()
 
+def Init_HST_1(K, k21=2.32, D_Theta_HST_R=15.1, y=1.6):
+    HST_1 = k21*D_Theta_HST_R*pow(K, y)
+    return HST_1
+
+def Init_HST_2(K, k21=2.32, D_Theta_HST_R=15.1, y=1.6):
+    HST_2 = (k21-1)*D_Theta_HST_R*pow(K, y)
+    return HST_2
+
+
+def Delta_HST1(prev_HST1, K, delta_T, D_Theta_HST_R, y, tau_W, k22, k21):
+    kte=delta_T/(k22*tau_W)
+    delta_HST1=kte*(k21*D_Theta_HST_R*pow(K,y)-prev_HST1)
+    return delta_HST1
+
+def Delta_HST2(prev_HST2, K, delta_T, D_Theta_HST_R, y, tau_TO, k22, k21):
+    kte=(k22*delta_T)/tau_TO
+    delta_HST2=kte*((k21-1)*D_Theta_HST_R*pow(K,y)-prev_HST2)
+    return delta_HST2
+
 def HST_from_TOT(K, v_theta_TOT_meas,
                  D_Theta_TO_R=54.26, D_Theta_HST_R=15.1, tau_TO=266.8,
                  tau_W=9.75, R=9800/842, y=1.6, x=0.8, k11=0.75,
@@ -131,7 +152,29 @@ def FAA_from_HST(hst):
     result = 2**((hst - 98)/6)
     return result
 
-def plot_sol_conf_epistemic(results_df, img_path=None):
+def collect_artists(plot):
+    """
+    Collect relevant artists from a figure or axis.
+
+    Parameters:
+    plot : matplotlib.figure.Figure or matplotlib.axes.Axes
+        The figure or axis object from which to collect artists.
+
+    Returns:
+    artists : list
+        A list of collected artists.
+    """
+    artists = []
+    if isinstance(plot, mpl.figure.Figure):
+        for ax in plot.axes:
+            artists.extend(_collect_artists(ax))
+
+    if isinstance(plot, mpl.axes.Axes):
+        artists.extend(_collect_artists(plot))
+
+    return artists
+
+def plot_sol_conf_epistemic(results_df,load, img_path=None):
     instants = results_df['Instant'].unique()
 
     full_mean = None
@@ -178,7 +221,9 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
                 max(instant_data["Ground_truth"].max(), instant_data["Vanilla"].max(),
                     (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
             )
-            plt.savefig(f"{img_path}/instant_{instant:.4f}.svg")
+            plt.savefig(f"{img_path}/instant_{instant:.4f}.svg", 
+                        bbox_extra_artists=collect_artists(plt),
+                        bbox_inches="tight")
             plt.tight_layout()
             plt.close()
     plt.figure(figsize=(12, 8))
@@ -235,6 +280,7 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
 
     uerror = np.clip(abs(full_true-full_mean)-(2*full_unc),0,None) 
     npicp = np.count_nonzero( uerror )
+    
     plt.figure(figsize=(12, 8))
     plt.title(f'1D Heat difference heatmap with uncertainty ' + str(npicp), fontsize=14, pad=20)
     plt.ylabel('Position (x)', fontsize=12, labelpad=10)
@@ -248,29 +294,73 @@ def plot_sol_conf_epistemic(results_df, img_path=None):
     plt.tight_layout()
     plt.close()
 
-    meanHST = np.full_like(full_mean.T,-666)
-    #meanFAA = np.full_like(meanTOT,-333)
-    #meanFAA_ACC = np.full_like(meanTOT,-1)
-    for idx in full_mean:
-        print(idx)
-    #for idx, col in full_mean.T.items():
-    #    if idx == 'Unnamed: 0':
-    #        continue
-    #    meanHST[:,int(idx)] = HST_from_TOT(self.K_, col.to_numpy())
-    #    meanFAA[:,int(idx)] = np.array(list(map(FAA_from_HST,meanHST[:,int(idx)])))
-    #    meanFAA_ACC[:,int(idx)] = np.cumsum(meanFAA[:,int(idx)])
-    plt.figure(figsize=(12, 8))
-    plt.title(f'1D vanilla PINN heatmap', fontsize=14, pad=20)
-    plt.ylabel('Position (x)', fontsize=12, labelpad=10)
-    plt.xlabel('Time', fontsize=12, labelpad=10)
-    #plt.legend(fontsize=10, loc='upper right', framealpha=1)
-    im = plt.imshow( full_vanilla.T, interpolation='nearest', cmap='rainbow',
-                   extent=[0,96, 0, 1.0],
-                   origin='lower', aspect='auto')
-    cbar = plt.colorbar(im)
-    plt.savefig(f"{img_path}/heatmap_hst.svg")
-    plt.tight_layout()
-    plt.close()
+    if False:
+        meanHST = np.full_like(full_mean.T,-666)
+        meanFAA = np.full_like(meanHST,-333)
+        meanFAA_ACC = np.full_like(meanHST,-1)
+        for idx in full_mean:
+            print(idx)
+        df = pd.DataFrame(full_mean)
+        id = 0
+        for idx, col in df.items():
+            if idx == 'Unnamed: 0':
+                continue
+            meanHST[:,int(id)] = HST_from_TOT(load, col.to_numpy())
+            meanFAA[:,int(id)] = np.array(list(map(FAA_from_HST,meanHST[:,int(id)])))
+            meanFAA_ACC[:,int(id)] = np.cumsum(meanFAA[:,int(id)])
+            id = id + 1
+
+        plt.figure(figsize=(12, 8))
+        plt.title(f'1D HST heatmap', fontsize=14, pad=20)
+        plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+        plt.xlabel('Time', fontsize=12, labelpad=10)
+        # plt.legend(fontsize=10, loc='upper right', framealpha=1)
+        im = plt.imshow(meanHST.T, interpolation='nearest', cmap='rainbow',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        plt.savefig(f"{img_path}/heatmap_hst.svg")
+
+        plt.tight_layout()
+        plt.close()
+
+
+        plt.figure(figsize=(12, 8))
+        plt.title(f'1D FAA heatmap', fontsize=14, pad=20)
+        plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+        plt.xlabel('Time', fontsize=12, labelpad=10)
+        #plt.legend(fontsize=10, loc='upper right', framealpha=1)
+        im = plt.imshow( meanFAA.T, interpolation='nearest', cmap='rainbow',
+                       extent=[0,96, 0, 1.0],
+                       origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        plt.savefig(f"{img_path}/heatmap_faa.svg")
+        plt.tight_layout()
+        plt.close()
+        plt.figure(figsize=(12, 8))
+        plt.title(f'1D FAA ACC heatmap', fontsize=14, pad=20)
+        plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+        plt.xlabel('Time', fontsize=12, labelpad=10)
+        #plt.legend(fontsize=10, loc='upper right', framealpha=1)
+        im = plt.imshow( meanFAA_ACC.T, interpolation='nearest', cmap='rainbow',
+                       extent=[0,96, 0, 1.0],
+                       origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        plt.savefig(f"{img_path}/heatmap_faa_acc.svg")
+        plt.tight_layout()
+        plt.close()
+        plt.figure(figsize=(12, 8))
+        plt.title(f'1D vanilla PINN heatmap', fontsize=14, pad=20)
+        plt.ylabel('Position (x)', fontsize=12, labelpad=10)
+        plt.xlabel('Time', fontsize=12, labelpad=10)
+        #plt.legend(fontsize=10, loc='upper right', framealpha=1)
+        im = plt.imshow( full_vanilla.T, interpolation='nearest', cmap='rainbow',
+                       extent=[0,96, 0, 1.0],
+                       origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        plt.savefig(f"{img_path}/heatmap_vanilla.svg")
+        plt.tight_layout()
+        plt.close()
 
     return np.max( abs(full_true-full_mean) ),np.mean( abs(full_true-full_mean) )
 

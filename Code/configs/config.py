@@ -4,10 +4,10 @@
 remote_server_uri = "./results/mlruns"
 
 # Name to register trained model under in MLflow or similar system
-registered_model_name = "BPINN"
+registered_model_name = "10-run-UQ BPINN"
 
 # Name for the MLflow run, used for logging purposes
-mlflow_run_name = "Heat_diffusion"
+mlflow_run_name = "Image"
 
 
 # model artifact paths
@@ -24,7 +24,6 @@ img_path = "./results/BPINN/experiment/img"
 # Path to store various result files
 results_path = "./results/BPINN/experiment"
 model_artifacts_path = "./results/BPINN/model_artifact"
-
 
 # Data
 fem_path = "./data/raw/FEM81X5760.csv"

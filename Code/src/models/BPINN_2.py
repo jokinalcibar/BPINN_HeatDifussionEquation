@@ -312,6 +312,7 @@ class PINN_Bayesian(nn.Module):
 
     def fit(self, T_, A_, O_, K_, weight_ic, weight_bcu, weight_bcd, weight_res, n_epochs=1000,
             lr=1e-3, check_path=None, history_path=None, verbose=True, optimizer_2=None, n_respoints=10000,
+            n0_points=100,
             sigmaI=1.0,sigmaF=1.0,sigmaB=1.0):
 
         delete_all_files(cfg.ckpt_path)
@@ -324,7 +325,7 @@ class PINN_Bayesian(nn.Module):
             nepochs = n_epochs
 
         Nc = n_respoints #10000  # number of collocation points to be evaluated the model; 100
-        N0 = 100  # number of initial condition samples; 10
+        N0 = n0_points  # number of initial condition samples; 10
         Nbc = 5760  # number of BC samples; 10
         PDE_X_NUM = 160
         RES_X_NUM = 80
