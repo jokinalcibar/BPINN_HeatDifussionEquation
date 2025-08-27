@@ -28,16 +28,17 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from torch.distributions import Laplace
 
-from src.data.preprocessing import load_data_op
+from src.data.preprocessing import load_data_op, load_data_fact
 from src.evaluation.metrics import *
 from src.evaluation.plots2 import *
 from src.Prior.priors import *
 # from Code.src.models.BPINN import BayesianNeuralNetwork
 from src.models.BPINN_2 import *
+from src.models.BNN import *
 import configs.config as cfg
 from src.utils.file_processing import delete_all_files
 
-UNCERTAINTY_METRICS = False
+UNCERTAINTY_METRICS = True
 
 class Pipeline:
     def __init__(self, parameters):
@@ -54,6 +55,10 @@ class Pipeline:
         self.rand_bc_tot = None
         self.time = None
         self.y_fem = None
+        self.fT_ = None
+        self.fA_ = None
+        self.fO_ = None
+        self.fK_ = None
         self.T_ = None
         self.A_ = None
         self.O_ = None
@@ -62,6 +67,7 @@ class Pipeline:
         self.diff_mean = None
         self.history = None
         self.model = None
+        self.priormodel = None
         self.results = None
         self.training_time = None
         self.testing_time = None
@@ -71,6 +77,7 @@ class Pipeline:
         self.cal = None
         self.sharp = None
         self.score = None
+        self.picp = None
         self.params = parameters
         if self.params["seed"] is not None:
             torch.manual_seed(self.params["seed"])
@@ -83,6 +90,13 @@ class Pipeline:
         df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
         self.y_vanilla = df.to_numpy(dtype=np.float32)
         # print("y_vanilla", self.y_vanilla.shape)
+
+        fT_, fO_, fA_, fK_ = load_data_fact()#file_path=cfg.fact_data_path
+
+        self.fT_ = torch.tensor(fT_, dtype=torch.float32) / 60 #/6 already done in load_data_fact
+        self.fA_ = torch.tensor(fA_, dtype=torch.float32)
+        self.fO_ = torch.tensor(fO_, dtype=torch.float32)
+        self.fK_ = torch.tensor(fK_, dtype=torch.float32)
 
         T_, O_, A_, K_ = load_data_op(file_path=cfg.op_data_path)
 
@@ -115,6 +129,21 @@ class Pipeline:
             SIGMA_1 = torch.FloatTensor([math.exp(-0)]).to(DEVICE)
             SIGMA_2 = torch.FloatTensor([math.exp(-6)]).to(DEVICE)
             prior_dist = ScaleMixtureGaussian(0.5, SIGMA_1, SIGMA_2)
+        elif self.params["prior"] == "Factory":
+            pprior_dist = Normal(0, 1)
+            self.priormodel = NN_Bayesian(layer_dims_list=self.params["nn_architecture"],
+                                   weight_prior=pprior_dist, bias_prior=pprior_dist,
+                                   activation_function=self.params['activation'])
+            self.priormodel.fit(T_=self.fT_, A_=self.fA_, O_=self.fO_, K_=self.fK_,
+                           weight_ic=self.params["weight_ic"], weight_bcu=self.params["weight_bcu"],
+                           weight_bcd=self.params["weight_bcd"],
+                           n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
+                           check_path=cfg.checkpoint_path, history_path=cfg.history_path,
+                           #optimizer_2=self.params["optimizer_2"], n_respoints=self.params["n_respoints"],
+                           n0_points=self.params["n0_points"],
+                           sigmaI=self.params["sigmaI"], sigmaF=self.params["sigmaF"], sigmaB=self.params["sigmaB"]
+                           )
+            prior_dist = Laplace(0, 1)
 
         self.model = PINN_Bayesian(layer_dims_list=self.params["nn_architecture"],
                                    weight_prior=prior_dist, bias_prior=prior_dist,
@@ -127,7 +156,7 @@ class Pipeline:
                                       n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path,
                                       optimizer_2=self.params["optimizer_2"], n_respoints=self.params["n_respoints"],
-                                      n0_points=self.params["n0_points"],
+                                      n0_points=self.params["n0_points"], nbc_points=self.params["nbc_points"],
                                       sigmaI=self.params["sigmaI"], sigmaF=self.params["sigmaF"], sigmaB=self.params["sigmaB"]
                                       )
         end_time = time.time()
@@ -207,14 +236,15 @@ class Pipeline:
             metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
             metrics_image(self.score, cfg.results_path + "/score_metrics.png")
         run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(self.params["sigmaF"])
-        self.results.to_csv("results/" + run_id + "results.csv")
+        #self.results.to_csv("results/" + run_id + "results.csv")
+        self.results.to_csv(cfg.results_path + "result.csv", index=False)
         # Generate and save plots
         plot_training_history(self.history, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
         if self.params["nn_architecture"][-1] == 2:
             plot_sol_conf(self.results, cfg.img_path)
         else:
-            self.diff_max, self.diff_mean = plot_sol_conf_epistemic(self.results,self.K_, cfg.img_path)
+            self.diff_max, self.diff_mean,self.picp = plot_sol_conf_epistemic(self.results,self.K_, cfg.img_path)
 
         end_time = time.time()
         self.metric_time = end_time - start_time
@@ -233,6 +263,7 @@ class Pipeline:
             mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
             mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
             mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
+        mlflow.log_metric(f'picp', self.picp)
         mlflow.log_metric(f"max_diff", self.diff_max)
         mlflow.log_metric(f"mean_diff", self.diff_mean)
 
@@ -274,16 +305,21 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
-        params = {"prior": "Laplace", "epochs": 15, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
+        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 50,
-                  "runs": 1, "seed": 1234,
-                  "optimizer_2": None,
-                  "n_respoints": 10000, "n0_points": 200, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
+                  "runs": 5, "seed": 1234,
+                  "optimizer_2": None, "pepochs": 10000,
+                  "n_respoints": 10000, "n0_points": 200, "nbc_points":5760,
+                  "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
                   "weight_res": 0.0001,
                   "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0
                   }
         params_t = None
+        #TEST FILE
+        #args.config = 'configs/config_gaussian_100_5000.yaml'
+        # "configs/config_mixture_gaussian_50_neuron.yaml"
+        #args.params = '{"seed" : 1244}'  #"prior" : "Factory"}'
         if args.config:
             params_t = load_params_from_file(args.config)
             for k, v in params_t.items():
@@ -305,26 +341,28 @@ if __name__ == '__main__':
         #              }
 
         #PIPE = None
-        #if params["runs"] > 1:
-        #    PIPE = []
-        #    for counter in range(params["runs"]):
-        #        pipeline = Pipeline(params)
-        #        pipeline.load_data()
-        #        pipeline.preprocessing()
-        #        pipeline.split_data()
-        #        pipeline.model_training()
-        #        pipeline.model_evaluation()
-        #        pipeline.get_metrics()
-        #        pipeline.mlflow_save_params_metrics()
-        #        pipeline.mlflow_save_artifacts()
-        #    PIPE.append(pipeline)
-        #else:
-        pipeline = Pipeline(params)
-        pipeline.load_data()
-        pipeline.preprocessing()
-        pipeline.split_data()
-        pipeline.model_training()
-        pipeline.model_evaluation()
-        pipeline.get_metrics()
-        pipeline.mlflow_save_params_metrics()
-        pipeline.mlflow_save_artifacts()
+        if False: # params["runs"] > 1:
+            PIPE = []
+            for counter in range(params["runs"]):
+                run_params = params.copy()
+                run_params["seed"] += 1
+                pipeline = Pipeline(params)
+                pipeline.load_data()
+                pipeline.preprocessing()
+                pipeline.split_data()
+                pipeline.model_training()
+                pipeline.model_evaluation()
+                pipeline.get_metrics()
+                pipeline.mlflow_save_params_metrics()
+                pipeline.mlflow_save_artifacts()
+            PIPE.append(pipeline)
+        else:
+            pipeline = Pipeline(params)
+            pipeline.load_data()
+            pipeline.preprocessing()
+            pipeline.split_data()
+            pipeline.model_training()
+            pipeline.model_evaluation()
+            pipeline.get_metrics()
+            pipeline.mlflow_save_params_metrics()
+            pipeline.mlflow_save_artifacts()

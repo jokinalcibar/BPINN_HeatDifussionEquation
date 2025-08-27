@@ -312,7 +312,7 @@ class PINN_Bayesian(nn.Module):
 
     def fit(self, T_, A_, O_, K_, weight_ic, weight_bcu, weight_bcd, weight_res, n_epochs=1000,
             lr=1e-3, check_path=None, history_path=None, verbose=True, optimizer_2=None, n_respoints=10000,
-            n0_points=100,
+            n0_points=100, nbc_points=5760,
             sigmaI=1.0,sigmaF=1.0,sigmaB=1.0):
 
         delete_all_files(cfg.ckpt_path)
@@ -326,7 +326,7 @@ class PINN_Bayesian(nn.Module):
 
         Nc = n_respoints #10000  # number of collocation points to be evaluated the model; 100
         N0 = n0_points  # number of initial condition samples; 10
-        Nbc = 5760  # number of BC samples; 10
+        Nbc = nbc_points  # number of BC samples; 10
         PDE_X_NUM = 160
         RES_X_NUM = 80
         MAX_TIME_RANGE_IDX = 5760  # int(T_[-1,0]) #max T value. Min is 0, same for K (max is 1.2).
@@ -370,19 +370,6 @@ class PINN_Bayesian(nn.Module):
                 u0_hat, _, _, _ = self(torch.zeros_like(x0), x0)  # t=0
                 loglik_i = self.gaussian_log_likelihood(u0_hat, u0.to(self.device), sigma_i)
 
-
-            # ! Collocation Points
-            x_rand = torch.rand(Nc, 1)
-            t_rand_idx = torch.randint(MAX_TIME_RANGE_IDX, (Nc, 1), device=self.device)
-            # t_rand_idx = torch.sort(t_rand_idx[:,0])
-            # t_rand = torch.index_select(T_,0,t_rand_idx[:,0])
-            tau_rand = torch.index_select(T_, 0, t_rand_idx[:, 0])  # t_rand_idx #lambda_factor * t_rand
-            if self.layer_dims_list[-1] == 2:
-                u_hat, u_var, u_t, u_x, u_xx = self(tau_rand, x_rand)
-            else:
-                u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
-
-
             # ! Boundary condition losses
             t_bc = torch.randint(MAX_TIME_RANGE_IDX, (Nbc, 1), device=self.device)
             tau_rand_bc = T_  # torch.index_select(T_,0,t_bc[:,0]) #t_bc #lambda_factor * t_bc
@@ -397,6 +384,18 @@ class PINN_Bayesian(nn.Module):
                 loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, sigma_bcd)
                 loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, sigma_bcu)
 
+            ##
+            # ! Collocation Points
+            x_rand = torch.rand(Nc, 1)
+            t_rand_idx = torch.randint(Nbc, (Nc, 1), device=self.device)
+            # t_rand_idx = torch.sort(t_rand_idx[:,0])
+            # t_rand = torch.index_select(T_,0,t_rand_idx[:,0])
+            tau_rand = torch.index_select(t_bc, 0, t_rand_idx[:, 0])  # t_rand_idx #lambda_factor * t_rand
+            if self.layer_dims_list[-1] == 2:
+                u_hat, u_var, u_t, u_x, u_xx = self(tau_rand, x_rand)
+            else:
+                u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
+
             # u_bc = u_down + u_up #= (u_down - torch.index_select(A_,0,t_bc[:,0],)) + (u_up - torch.index_select(O_,0,t_bc[:,0])) #0
             A_sel = torch.index_select(A_, 0, t_bc[:, 0])
             K_sel = torch.index_select(K_, 0, t_bc[:, 0])
@@ -408,6 +407,9 @@ class PINN_Bayesian(nn.Module):
             # loglik_bc_u = self.gaussian_log_likelihood(u_up, O_sel, sigma_bcd)
             # loglik_bc = self.gaussian_log_likelihood(u_bc, torch.zeros_like(u_bc, device=self.device), sigma_bc)
             # loglik_bc_r = self.gaussian_log_likelihood(u_right, torch.zeros_like(u_t, device=self.device), sigma_bc)
+
+
+
 
             # ! Physics log likelihood
             param_k = 50 / 1000  # 1.691 #0.1691 #0.17 #0.1691

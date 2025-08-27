@@ -43,11 +43,15 @@ def load_data_fact():
     data1.Tiempo = data1.Tiempo/(60*60)
     data1 = data1.set_index('Tiempo')
     TOT = data1['Oil temperature 2']
-    HST = data1['TW 1']
+    #HST = data1['TW 1']
     Tamb = data1['Tamb']
     K = data1[['Current L1','Current L2','Current L3']].max(axis=1) / 1587.7
     time = np.array(list(range(len(TOT))))/6
-    doi = TOT.iloc[0]-Tamb.iloc[0]
-    doi = [doi]*len(TOT)
-    Kacc = np.cumsum(K) / (time + 1)
-    return time,Tamb,K,Kacc,doi,TOT,HST
+    Tamb = np.array(Tamb)
+    K = np.array(K)
+    TOT = np.array(TOT)
+    #doi = TOT.iloc[0]-Tamb.iloc[0]
+    #doi = [doi]*len(TOT)
+    #Kacc = np.cumsum(K) / (time + 1)
+    return time.flatten()[:, None],TOT.flatten()[:, None],Tamb.flatten()[:, None],K.flatten()[:, None]
+    #return time,Tamb,K,Kacc,doi,TOT,HST

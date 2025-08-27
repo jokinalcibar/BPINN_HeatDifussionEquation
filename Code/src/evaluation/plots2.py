@@ -310,6 +310,7 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
 
     uerror = np.clip(abs(full_true-full_mean)-(2*full_unc),0,None) 
     npicp = np.count_nonzero( uerror )
+    picp = 1 - (npicp / (81*5760))
     
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat difference heatmap with uncertainty ' + str(npicp), fontsize=22, pad=20)
@@ -538,7 +539,7 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
         plt.savefig(f"{img_path}/heatmap_faa_acc_true_d.svg")
         plt.close()
 
-    return np.max( abs(full_true-full_mean) ),np.mean( abs(full_true-full_mean) )
+    return np.max( abs(full_true-full_mean) ),np.mean( abs(full_true-full_mean) ),picp
 
 
 def model_cal_sharp(results_df, results_path):
