@@ -408,9 +408,6 @@ class PINN_Bayesian(nn.Module):
             # loglik_bc = self.gaussian_log_likelihood(u_bc, torch.zeros_like(u_bc, device=self.device), sigma_bc)
             # loglik_bc_r = self.gaussian_log_likelihood(u_right, torch.zeros_like(u_t, device=self.device), sigma_bc)
 
-
-
-
             # ! Physics log likelihood
             param_k = 50 / 1000  # 1.691 #0.1691 #0.17 #0.1691
             param_h = 1000 / 1000  # 000 #1000/1000
