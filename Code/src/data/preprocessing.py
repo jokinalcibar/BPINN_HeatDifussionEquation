@@ -37,9 +37,8 @@ def load_data_op(file_path):
     TOT = np.array(TOT)
     return time.flatten()[:, None],TOT.flatten()[:, None],Tamb.flatten()[:, None],K.flatten()[:, None]
 
-def load_data_fact():
-    path_str = r'/home/iramirezg/MGEP Dropbox/Ibai Ramirez Garcia/Datasets/OCT_Data/'
-    data1 = pd.read_excel(path_str + r'200214_CA_304632_fibra+sensores.xlsx', index_col ='Time', parse_dates = True)
+def load_data_fact(file_path):
+    data1 = pd.read_excel(file_path, index_col ='Time', parse_dates = True)
     data1.Tiempo = data1.Tiempo/(60*60)
     data1 = data1.set_index('Tiempo')
     TOT = data1['Oil temperature 2']

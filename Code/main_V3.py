@@ -91,7 +91,7 @@ class Pipeline:
         self.y_vanilla = df.to_numpy(dtype=np.float32)
         # print("y_vanilla", self.y_vanilla.shape)
 
-        fT_, fO_, fA_, fK_ = load_data_fact()#file_path=cfg.fact_data_path
+        fT_, fO_, fA_, fK_ = load_data_fact(file_path=cfg.factory_path)
 
         self.fT_ = torch.tensor(fT_, dtype=torch.float32) / 60 #/6 already done in load_data_fact
         self.fA_ = torch.tensor(fA_, dtype=torch.float32)

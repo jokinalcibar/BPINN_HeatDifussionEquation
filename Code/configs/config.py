@@ -4,10 +4,10 @@
 remote_server_uri = "./results/mlruns"
 
 # Name to register trained model under in MLflow or similar system
-registered_model_name = "10-run-UQ BPINN"
+registered_model_name = "5-run-UQ BPINN extras"
 
 # Name for the MLflow run, used for logging purposes
-mlflow_run_name = "Image"
+mlflow_run_name = "Samples_05"
 
 
 # model artifact paths
@@ -30,3 +30,4 @@ fem_path = "./data/raw/FEM81X5760.csv"
 input_fem_path = "./data/raw/input_fem.csv"
 op_data_path = "./data/raw/RFE1T.zip"
 vanilla_path = "./data/raw/TOTpred_runno_rba_1.csv"
+factory_path = "./data/raw/200214_CA_304632_fibra+sensores.xlsx"
