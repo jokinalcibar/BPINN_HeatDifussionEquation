@@ -164,19 +164,13 @@ class PINN_Dropout(nn.Module):
         else:
             return u
 
-    def fit(self, T_, A_, O_, K_, weight_ic, weight_bcu, weight_bcd, weight_res, n_epochs=1000,
+    def fit(self, T_, A_, O_, K_, weight_ic, weight_bcu, weight_bcd, weight_res, n_epochs=1000, n_epochs_LBFGS=1000,
             lr=1e-3, check_path=None, history_path=None, verbose=True, optimizer_2=None, n_respoints=10000,
             n0_points=100, nbc_points=5760,
             sigmaI=1.0, sigmaF=1.0, sigmaB=1.0):
 
         delete_all_files(cfg.ckpt_path)
         delete_all_files(cfg.his_path)
-
-        if optimizer_2 is not None:
-            optimizer2 = optim.LBFGS(self.parameters(), lr=lr / 10)
-            nepochs = n_epochs
-        else:
-            nepochs = n_epochs
 
         Nc = n_respoints
         N0 = n0_points
@@ -192,7 +186,6 @@ class PINN_Dropout(nn.Module):
         sigma_bcd = sigmaB
 
         best_loss = float('inf')
-
         # Model optimiser
         optimizer = torch.optim.Adam(self.parameters(), lr=lr, weight_decay=0.0)
 
@@ -204,6 +197,7 @@ class PINN_Dropout(nn.Module):
             'mse_bc': []
         }
 
+        # Phase 1: Adam optimization
         self.train()
         for epoch in range(n_epochs):
             optimizer.zero_grad()
@@ -211,37 +205,24 @@ class PINN_Dropout(nn.Module):
             u0 = abs(O_[0] - A_[0]) * torch.tensor(x0) + min(O_[0], A_[0])
 
             # ! Initial conditions loss
-            if self.layer_dims_list[-1] == 2:
-                u0_hat, u0_var, _, _, _ = self(torch.zeros_like(x0), x0)
-                mse_i = F.mse_loss(u0_hat, u0.to(self.device))
-            else:
-                u0_hat, _, _, _ = self(torch.zeros_like(x0), x0)
-                mse_i = F.mse_loss(u0_hat, u0.to(self.device))
+            u0_hat, _, _, _ = self(torch.zeros_like(x0), x0)
+            mse_i = F.mse_loss(u0_hat, u0.to(self.device))
 
             # ! Boundary condition losses
             t_bc = torch.randint(MAX_TIME_RANGE_IDX, (Nbc, 1), device=self.device)
             tau_rand_bc = T_
 
-            if self.layer_dims_list[-1] == 2:
-                u_up, u_up_var, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
-                u_down, u_down_var, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
-                mse_bc_d = F.mse_loss(u_down, A_)
-                mse_bc_u = F.mse_loss(u_up, O_)
-            else:
-                u_up, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
-                u_down, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
-                mse_bc_d = F.mse_loss(u_down, A_)
-                mse_bc_u = F.mse_loss(u_up, O_)
+            u_up, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
+            u_down, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
+            mse_bc_d = F.mse_loss(u_down, A_)
+            mse_bc_u = F.mse_loss(u_up, O_)
 
             # ! Collocation Points
             x_rand = torch.rand(Nc, 1)
             t_rand_idx = torch.randint(Nbc, (Nc, 1), device=self.device)
             tau_rand = torch.index_select(t_bc, 0, t_rand_idx[:, 0])
 
-            if self.layer_dims_list[-1] == 2:
-                u_hat, u_var, u_t, u_x, u_xx = self(tau_rand, x_rand)
-            else:
-                u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
+            u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
 
             A_u = torch.index_select(A_, 0, t_rand_idx[:, 0])
             K_u = torch.index_select(K_, 0, t_rand_idx[:, 0])
@@ -274,11 +255,117 @@ class PINN_Dropout(nn.Module):
                 best_loss = total_loss.item()
                 torch.save(self.state_dict(), check_path)
                 if verbose:
-                    print(f"Epoch {epoch + 1}: loss improved to {best_loss:.6f}")
+                    print(f"Adam Epoch {epoch + 1}: loss improved to {best_loss:.6f}")
 
             # ? === Progress Print ===
             if verbose and (epoch + 1) % 100 == 0:
-                print(f"Epoch {epoch + 1}/{n_epochs}, Loss: {total_loss.item():.4f}")
+                print(f"Adam Epoch {epoch + 1}/{n_epochs}, Loss: {total_loss.item():.4f}")
+
+        # ! Phase 2: L-BFGS optimization (if enabled)
+        if optimizer_2 == 'LBFGS':
+            optimizer2 = optim.LBFGS(self.parameters(), lr=lr / 10,
+                                     max_iter=20,  # L-BFGS iterations per step
+                                     history_size=50,
+                                     line_search_fn='strong_wolfe')
+
+            # Use lists to store the individual losses from closure
+            closure_losses = {'mse_i': [], 'mse_f': [], 'mse_bc_u': [], 'mse_bc_d': []}
+
+            # Closure function for L-BFGS
+            def closure():
+                optimizer2.zero_grad()
+                # Recalculate loss (same as above)
+                x0 = torch.rand(N0, 1)
+                u0 = abs(O_[0] - A_[0]) * torch.tensor(x0) + min(O_[0], A_[0])
+
+                # ! Initial conditions loss
+                u0_hat, _, _, _ = self(torch.zeros_like(x0), x0)
+                mse_i = F.mse_loss(u0_hat, u0.to(self.device))
+
+                # ! Boundary condition losses
+                t_bc = torch.randint(MAX_TIME_RANGE_IDX, (Nbc, 1), device=self.device)
+                tau_rand_bc = T_
+                u_up, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
+                u_down, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
+                mse_bc_d = F.mse_loss(u_down, A_)
+                mse_bc_u = F.mse_loss(u_up, O_)
+
+                # ! Collocation Points
+                x_rand = torch.rand(Nc, 1)
+                t_rand_idx = torch.randint(Nbc, (Nc, 1), device=self.device)
+                tau_rand = torch.index_select(t_bc, 0, t_rand_idx[:, 0])
+                u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
+
+                A_u = torch.index_select(A_, 0, t_rand_idx[:, 0])
+                K_u = torch.index_select(K_, 0, t_rand_idx[:, 0])
+                O_u = torch.index_select(O_, 0, t_rand_idx[:, 0])
+
+                # ! Physics loss
+                param_k = 50 / 1000
+                param_h = 1000 / 1000
+                k = K_u
+                a = A_u
+                pde = ((0.910 * 1.960) / param_k) * u_t - u_xx - (0.846 + k ** 2 * 9.8 - (param_h / 1000) * (u_hat - a)) / param_k
+                mse_f = F.mse_loss(pde, torch.zeros_like(pde, device=self.device))
+
+                # ! Total loss
+                total_loss = (weight_ic * mse_i + weight_res * mse_f +
+                              weight_bcu * mse_bc_u + weight_bcd * mse_bc_d)
+
+                total_loss.backward()
+
+                # Store individual losses for later retrieval
+                closure_losses['mse_i'].append(mse_i.item())
+                closure_losses['mse_f'].append(mse_f.item())
+                closure_losses['mse_bc_u'].append(mse_bc_u.item())
+                closure_losses['mse_bc_d'].append(mse_bc_d.item())
+
+                return total_loss
+
+            self.train()
+            for epoch in range(n_epochs_LBFGS):
+                # Clear previous closure losses
+                closure_losses = {'mse_i': [], 'mse_f': [], 'mse_bc_u': [], 'mse_bc_d': []}
+
+                # L-BFGS step with closure
+                current_loss = optimizer2.step(closure)
+
+                # Get the individual losses from the last closure call
+                if closure_losses['mse_i']:  # Check if there are stored values
+                    mse_i_val = closure_losses['mse_i'][-1]
+                    mse_f_val = closure_losses['mse_f'][-1]
+                    mse_bc_u_val = closure_losses['mse_bc_u'][-1]
+                    mse_bc_d_val = closure_losses['mse_bc_d'][-1]
+                else:
+                    # Fallback values if closure wasn't called
+                    mse_i_val = 0.0
+                    mse_f_val = 0.0
+                    mse_bc_u_val = 0.0
+                    mse_bc_d_val = 0.0
+
+                history_epoch = n_epochs + epoch
+                history['epoch'].append(history_epoch)
+                history['loss'].append(current_loss.item())
+                history['mse_i'].append(mse_i_val)
+                history['mse_f'].append(mse_f_val)
+                history['mse_bc'].append(mse_bc_u_val + mse_bc_d_val)
+
+                # # ? ===Store history with offset epoch numbers ===
+                # history_epoch = n_epochs + epoch
+                # history['epoch'].append(history_epoch)
+                # history['loss'].append(current_loss.item())
+                # For L-BFGS, we don't track individual components easily
+
+                # ? ===ModelCheckpoint ===
+                if check_path is not None and current_loss.item() < best_loss:
+                    best_loss = current_loss.item()
+                    torch.save(self.state_dict(), check_path)
+                    if verbose:
+                        print(f"L-BFGS Epoch {epoch + 1}: loss improved to {best_loss:.6f}")
+
+                # ? === Progress Print ===
+                if verbose and (epoch + 1) % 10 == 0:  # Print more frequently for L-BFGS
+                    print(f"L-BFGS Epoch {epoch + 1}/{n_epochs_LBFGS}, Loss: {current_loss.item():.4f}")
 
         print('** Final loss models: {} **'.format(np.min(history['loss'])))
 

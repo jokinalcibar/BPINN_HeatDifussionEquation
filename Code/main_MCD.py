@@ -89,12 +89,12 @@ class Pipeline:
         self.y_vanilla = df.to_numpy(dtype=np.float32)
         # print("y_vanilla", self.y_vanilla.shape)
 
-        fT_, fO_, fA_, fK_ = load_data_fact()  # file_path=cfg.fact_data_path
+        # fT_, fO_, fA_, fK_ = load_data_fact()  # file_path=cfg.fact_data_path
 
-        self.fT_ = torch.tensor(fT_, dtype=torch.float32) / 60  # /6 already done in load_data_fact
-        self.fA_ = torch.tensor(fA_, dtype=torch.float32)
-        self.fO_ = torch.tensor(fO_, dtype=torch.float32)
-        self.fK_ = torch.tensor(fK_, dtype=torch.float32)
+        # self.fT_ = torch.tensor(fT_, dtype=torch.float32) / 60  # /6 already done in load_data_fact
+        # self.fA_ = torch.tensor(fA_, dtype=torch.float32)
+        # self.fO_ = torch.tensor(fO_, dtype=torch.float32)
+        # self.fK_ = torch.tensor(fK_, dtype=torch.float32)
 
         T_, O_, A_, K_ = load_data_op(file_path=cfg.op_data_path)
 
@@ -119,7 +119,7 @@ class Pipeline:
         self.history = self.model.fit(T_=self.T_, A_=self.A_, O_=self.O_, K_=self.K_,
                                       weight_ic=self.params["weight_ic"], weight_bcu=self.params["weight_bcu"],
                                       weight_bcd=self.params["weight_bcd"], weight_res=self.params["weight_res"],
-                                      n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
+                                      n_epochs=self.params["epochs"], n_epochs_LBFGS=self.params["epochs_LBFGS"], lr=self.params["learning_rate"],
                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path,
                                       optimizer_2=self.params["optimizer_2"], n_respoints=self.params["n_respoints"],
                                       n0_points=self.params["n0_points"], nbc_points=self.params["nbc_points"],
@@ -193,7 +193,7 @@ class Pipeline:
         # self.results.to_csv("results/" + run_id + "results.csv")
         self.results.to_csv(cfg.results_path + "result.csv", index=False)
         # Generate and save plots
-        plot_training_history(self.history, cfg.img_path)
+        plot_training_history_MCD(self.history, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
         if self.params["nn_architecture"][-1] == 2:
             plot_sol_conf(self.results, cfg.img_path)
@@ -211,7 +211,7 @@ class Pipeline:
         mlflow.log_params(self.params)
 
         # Log metric
-        mlflow.log_metric(f"training_loss", self.history["elbo"][-1])
+        mlflow.log_metric(f"training_loss", self.history["loss"][-1])
         if UNCERTAINTY_METRICS:
             mlflow.log_metric(f"test_mae", self.acc['mae'].values[0])
             mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
@@ -257,9 +257,9 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
-        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
+        params = {"prior": "Laplace", "epochs": 15, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
-                  "mc_inference": 50, "runs": 5, "seed": 1234, "optimizer_2": None, "pepochs": 10000, 'dropout_rate': 0.01,
+                  "mc_inference": 50, "runs": 5, "seed": 1234, "optimizer_2": "LBFGS", "epochs_LBFGS": 10, 'dropout_rate': 0.01,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
                   "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0
                   }

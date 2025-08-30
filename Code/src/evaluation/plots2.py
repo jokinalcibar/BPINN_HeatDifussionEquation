@@ -34,6 +34,23 @@ def plot_training_history(history, save_fig_path):
     plt.close(fig)
 
 
+def plot_training_history_MCD(history, save_fig_path):
+    fig = plt.figure(figsize=(10, 6))
+
+    plt.plot(history['epoch'], history['loss'], label='Total Loss (-ELBO)', linewidth=2)
+    plt.plot(history['epoch'], history['mse_i'], '--', label='Initial Condition')
+    plt.plot(history['epoch'], history['mse_f'], '--', label='PDE Residual')
+    plt.plot(history['epoch'], history['mse_bc'], '--', label='Boundary Condition')
+    plt.xlabel('Epoch')
+    plt.ylabel('Value')
+    plt.title('Training History')
+    plt.legend()
+    plt.grid(True)
+    fig.savefig(f"{save_fig_path}/training_losses.svg")
+    # plt.show()
+    plt.close(fig)
+
+
 def plot_sol_conf(results_df, img_path=None):
     instants = results_df['Instant'].unique()
  

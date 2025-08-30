@@ -1592,3 +1592,4 @@ plt.show()
 # elapsed = time.time() - start_time                
 # print('Training time: %.4f' % (elapsed))
 # nnu_pred, nna_pred, nnk_pred = nn_model.predict(new_star)
+
