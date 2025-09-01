@@ -257,9 +257,9 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
-        params = {"prior": "Laplace", "epochs": 15, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
+        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
-                  "mc_inference": 50, "runs": 5, "seed": 1234, "optimizer_2": "LBFGS", "epochs_LBFGS": 10, 'dropout_rate': 0.01,
+                  "mc_inference": 50, "runs": 5, "seed": 1234, "optimizer_2": None, "epochs_LBFGS": 5000, 'dropout_rate': 0.01,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
                   "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0
                   }
