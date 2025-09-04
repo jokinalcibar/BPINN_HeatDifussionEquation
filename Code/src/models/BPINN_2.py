@@ -329,6 +329,8 @@ class PINN_Bayesian(nn.Module):
         Nbc = 5760  # number of BC samples; 10
         num_batches = 1
 
+        MAX_TIME_RANGE_IDX = 5760
+
         sigma_i = sigmaI #0.5  # 1 / (2 * np.pi * 1000) #initial condition uncertainty
         sigma_f = sigmaF #1.0  # 0.1 #1 / (2 * np.pi * 1.0) #residual uncertainty - initially 1.0
         sigma_bcu = sigmaB #1.0  # 1 / (2 * np.pi * 1000) # BC uncertainty
@@ -373,7 +375,7 @@ class PINN_Bayesian(nn.Module):
                 u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
 
             # ! Boundary condition losses
-            #t_bc = torch.randint(MAX_TIME_RANGE_IDX, (Nbc, 1), device=self.device) #for not all
+            t_bc = torch.randint(MAX_TIME_RANGE_IDX, (Nbc, 1), device=self.device) #for not all
             #t_bc, indexes = torch.randperm(MAX_TIME_RANGE_IDX)[:Nbc, None].sort(0) #for any?
             tau_rand_bc = T_  # torch.index_select(T_,0,t_bc[:,0]) #t_bc #lambda_factor * t_bc
             #A_sel = torch.index_select(A_, 0, t_bc[:, 0])
@@ -393,7 +395,7 @@ class PINN_Bayesian(nn.Module):
             # u_bc = u_down + u_up #= (u_down - torch.index_select(A_,0,t_bc[:,0],)) + (u_up - torch.index_select(O_,0,t_bc[:,0])) #0
             A_u = torch.index_select(A_, 0, t_rand_idx[:, 0])
             K_u = torch.index_select(K_, 0, t_rand_idx[:, 0])
-            #O_u = torch.index_select(O_, 0, t_rand_idx[:, 0])
+            O_u = torch.index_select(O_, 0, t_rand_idx[:, 0])
             # loglik_bc_d = self.gaussian_log_likelihood(u_down, A_sel, sigma_bcu)
             # loglik_bc_u = self.gaussian_log_likelihood(u_up, O_sel, sigma_bcd)
             # loglik_bc = self.gaussian_log_likelihood(u_bc, torch.zeros_like(u_bc, device=self.device), sigma_bc)
