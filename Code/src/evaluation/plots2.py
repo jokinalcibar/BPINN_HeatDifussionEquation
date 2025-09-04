@@ -95,23 +95,23 @@ def plot_sol_conf(results_df, img_path=None):
             label='Total Unc. (2σ)'
         )
 
-        plt.title(f'1D Heat Equation at t = {instant:.1e}', fontsize=14, pad=20)
-        plt.xlabel('Position (x)', fontsize=12, labelpad=10)
-        plt.ylabel('Temperature', fontsize=12, labelpad=10)
+        plt.title(f'1D Heat Equation at t = {instant:.1e}', fontsize=28, pad=20)
+        plt.xlabel('Position (x)', fontsize=24, labelpad=10)
+        plt.ylabel('Temperature', fontsize=24, labelpad=10)
         plt.grid(True, linestyle='--', alpha=0.5)
-        plt.legend(fontsize=10, loc='upper right', framealpha=1)
+        plt.legend(fontsize=20, loc='upper right', framealpha=1)
         plt.xlim(instant_data["X"].min(), instant_data["X"].max())
         plt.ylim(
             min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
             max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
         )
-        plt.savefig(f"{img_path}/instant_{instant:.4f}.svg")
         plt.tight_layout()
+        plt.savefig(f"{img_path}/instant_{instant:.4f}.svg")
         plt.close()
     plt.figure(figsize=(12, 8))
-    plt.title(f'1D Heat Equation heatmap', fontsize=14, pad=20)
-    plt.xlabel('Position (x)', fontsize=12, labelpad=10)
-    plt.ylabel('Time (hours)', fontsize=12, labelpad=10)
+    plt.title(f'1D Heat Equation heatmap', fontsize=32, pad=20)
+    plt.xlabel('Position (x)', fontsize=24, labelpad=10)
+    plt.ylabel('Time (hours)', fontsize=24, labelpad=10)
     #plt.grid(True, linestyle='--', alpha=0.5)
     plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(full_mean.T)
@@ -121,6 +121,7 @@ def plot_sol_conf(results_df, img_path=None):
     #    min(instant_data["Ground_truth"].min(), (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
     #    max(instant_data["Ground_truth"].max(), (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
     #)
+    plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap.svg")
     plt.tight_layout()
     plt.close()
@@ -225,11 +226,11 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
                 alpha=0.1, color='blue', edgecolor='darkblue', linewidth=0.5,
                 label='Total Unc. (2σ)'
             )
-            plt.title(f'1D Heat Equation at t = {instant/60:.2f} (hours)', fontsize=22, pad=20)
-            plt.xlabel('Position (x)', fontsize=18, labelpad=10)
-            plt.ylabel('Temperature ($\circ C$)', fontsize=18, labelpad=10)
+            plt.title(f'1D Heat Equation at t = {instant/60:.2f} (hours)', fontsize=36, pad=20)
+            plt.xlabel('Position (x)', fontsize=36, labelpad=10)
+            plt.ylabel('Temperature ($\circ C$)', fontsize=36, labelpad=10)
             plt.grid(True, linestyle='--', alpha=0.5)
-            plt.legend(fontsize=14, loc='best', framealpha=1)
+            plt.legend(fontsize=28, loc='best', framealpha=1)
             plt.xlim(instant_data["X"].min(), instant_data["X"].max())
             plt.ylim(
                 min(instant_data["Ground_truth"].min(), instant_data["Vanilla"].min(),
@@ -244,83 +245,83 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
             plt.close()
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat Equation heatmap', fontsize=22, pad=20)
-    plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-    plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+    plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+    plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
     #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(full_mean.T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+    cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
     plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap.svg")
     plt.close()
 
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat FEM heatmap', fontsize=22, pad=20)
-    plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-    plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+    plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+    plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
     im = plt.imshow(full_true.T, interpolation='nearest', cmap='rainbow',
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+    cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
     plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap_fem.svg")
     plt.close()
 
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat vanilla PINN diff heatmap', fontsize=22, pad=20)
-    plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-    plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+    plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+    plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
     #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(abs(full_true - full_vanilla).T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+    cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
     plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap_vdiff.svg")
     plt.close()
     
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat vanilla PINN heatmap', fontsize=22, pad=20)
-    plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-    plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+    plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+    plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
     #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(full_vanilla.T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+    cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
     plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap_v.svg")
     plt.close()
 
     plt.figure(figsize=(12, 8))
     plt.title(f'1D Heat BPINN uncertainty heatmap ' + str(np.max(full_unc)), fontsize=22, pad=20)
-    plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-    plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+    plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+    plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
     #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow(full_unc.T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+    cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
     plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap_std.svg")
     plt.close()
 
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat BPINN difference heatmap', fontsize=22, pad=20)
-    plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-    plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+    plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+    plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
     #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow( abs(full_true-full_mean).T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+    cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
     plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap_diff.svg")
     plt.close()
@@ -331,14 +332,14 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
     
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat difference heatmap with uncertainty ' + str(npicp), fontsize=22, pad=20)
-    plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-    plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+    plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+    plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
     #plt.legend(fontsize=10, loc='upper right', framealpha=1)
     im = plt.imshow( uerror.T, interpolation='nearest', cmap='rainbow', 
                    extent=[0,96, 0, 1.0], 
                    origin='lower', aspect='auto')
     cbar = plt.colorbar(im)
-    cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+    cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
     plt.tight_layout()
     plt.savefig(f"{img_path}/heatmap_udiff.svg")
     plt.close()
@@ -390,14 +391,14 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
 
         plt.figure(figsize=(12, 8))
         #plt.title(f'1D HST heatmap', fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         # plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow(meanHST, interpolation='nearest', cmap='rainbow',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+        cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_hst.svg")
         plt.close()
@@ -405,13 +406,13 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
 
         plt.figure(figsize=(12, 8))
         #plt.title(f'1D HST heatmap', fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours) (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours) (hours)', fontsize=36, labelpad=10)
         im = plt.imshow(meanHSTm, interpolation='nearest', cmap='rainbow',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+        cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_hstm.svg")
         plt.close()
@@ -419,50 +420,50 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
 
         plt.figure(figsize=(12, 8))
         #plt.title(f'1D HST heatmap', fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         # plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow(meanHSTM, interpolation='nearest', cmap='rainbow',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+        cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_hstM.svg")
         plt.close()
 
         plt.figure(figsize=(12, 8))
         #plt.title(f'1D FAA heatmap', fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         #plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow( meanFAA, interpolation='nearest', cmap='rainbow',
                        extent=[0,96, 0, 1.0],
                        origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Loss of life (minutes)",fontsize=18)
+        cbar.set_label(r"Loss of life (minutes)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_faa.svg")
         plt.close()
 
         plt.figure(figsize=(12, 8))
         plt.title(f'1D FAA ACC heatmap' + str(np.max(meanFAA_ACC)), fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         #plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow( meanFAA_ACC, interpolation='nearest', cmap='copper_r',
                        extent=[0,96, 0, 1.0],
                        origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Loss of life (minutes)",fontsize=18)
+        cbar.set_label(r"Loss of life (minutes)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_faa_acc.svg")
         plt.close()
 
         #plt.figure(figsize=(12, 8))
         #plt.title(f'1D FAA ACC heatmap worst diff', fontsize=14, pad=20)
-        #plt.ylabel('Position (x)', fontsize=12, labelpad=10)
-        #plt.xlabel('Time', fontsize=12, labelpad=10)
+        #plt.ylabel('Position (x)', fontsize=24, labelpad=10)
+        #plt.xlabel('Time', fontsize=24, labelpad=10)
         ## plt.legend(fontsize=10, loc='upper right', framealpha=1)
         #im = plt.imshow(abs(meanFAA_ACC - meanFAA_ACCM), interpolation='nearest', cmap='copper_r',
         #                extent=[0, 96, 0, 1.0],
@@ -474,84 +475,84 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
 
         plt.figure(figsize=(12, 8))
         plt.title(f'1D FAA ACC uncertainty' + str(np.max(abs( meanFAA_ACCM - meanFAA_ACCm) ) ), fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         # plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow(abs( meanFAA_ACCM - meanFAA_ACCm), interpolation='nearest', cmap='copper_r',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Loss of life (minutes)",fontsize=18)
+        cbar.set_label(r"Loss of life (minutes)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_faa_accu.svg")
         plt.close()
 
         plt.figure(figsize=(12, 8))
         #plt.title(f'1D vanilla PINN heatmap', fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         #plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow( full_vanilla.T, interpolation='nearest', cmap='rainbow',
                        extent=[0,96, 0, 1.0],
                        origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Temperature ($\circ C$)",fontsize=18)
+        cbar.set_label(r"Temperature ($\circ C$)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_vanilla.svg")
         plt.close()
 
         plt.figure(figsize=(12, 8))
         plt.title(f'1D FAA ACC FEM heatmap ' + str( np.max(trueFAA_ACC)), fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         # plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow(trueFAA_ACC, interpolation='nearest', cmap='copper_r',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Loss of life (minutes)",fontsize=18)
+        cbar.set_label(r"Loss of life (minutes)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_faa_acc_true.svg")
         plt.close()
 
         plt.figure(figsize=(12, 8))
         #plt.title(f'1D FAA ACC PINN heatmap', fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         # plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow(pinnFAA_ACC, interpolation='nearest', cmap='copper_r',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Loss of life (minutes)",fontsize=18)
+        cbar.set_label(r"Loss of life (minutes)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_faa_acc_pinn.svg")
         plt.close()
 
         plt.figure(figsize=(12, 8))
         plt.title(f'1D FAA ACC PINN heatmap diff' + str( np.max(abs(trueFAA_ACC - pinnFAA_ACC)) ), fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         # plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow(trueFAA_ACC - pinnFAA_ACC, interpolation='nearest', cmap='copper_r',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Loss of life (minutes)",fontsize=18)
+        cbar.set_label(r"Loss of life (minutes)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_faa_acc_pinn_d.svg")
         plt.close()
 
         plt.figure(figsize=(12, 8))
         plt.title(f'1D FAA ACC BPINN heatmap diff' + str( np.max(abs(trueFAA_ACC - meanFAA_ACC)) ), fontsize=22, pad=20)
-        plt.ylabel('Position (x)', fontsize=18, labelpad=10)
-        plt.xlabel('Time (hours)', fontsize=18, labelpad=10)
+        plt.ylabel('Position (x)', fontsize=36, labelpad=10)
+        plt.xlabel('Time (hours)', fontsize=36, labelpad=10)
         # plt.legend(fontsize=10, loc='upper right', framealpha=1)
         im = plt.imshow( trueFAA_ACC - meanFAA_ACC, interpolation='nearest', cmap='copper_r',
                         extent=[0, 96, 0, 1.0],
                         origin='lower', aspect='auto')
         cbar = plt.colorbar(im)
-        cbar.set_label(r"Loss of life (minutes)",fontsize=18)
+        cbar.set_label(r"Loss of life (minutes)",fontsize=36)
         plt.tight_layout()
         plt.savefig(f"{img_path}/heatmap_faa_acc_true_d.svg")
         plt.close()
@@ -589,5 +590,6 @@ def metrics_image(df_metrics, results_path):
     table.auto_set_font_size(False)
     table.set_fontsize(12)
     table.scale(1.2, 1.2)  # Adjust scaling as needed for table appearance
+    plt.tight_layout()
     fig.savefig(f"{results_path}")
     plt.close(fig)
