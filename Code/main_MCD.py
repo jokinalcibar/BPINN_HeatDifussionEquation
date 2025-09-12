@@ -151,7 +151,7 @@ class Pipeline:
             # inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
             t_ = torch.Tensor.to(self.T_[instant], dtype=torch.float32)
             # u_mean, u_std = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
-            results = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM)
+            results = self.model.evaluate(t_, x, mc_iterations=self.params["mc_inference"], res_x_num=RES_X_NUM, use_dropout=self.params["use_dropout"])
             # results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
             u_true = self.y_fem[:, instant]
             u_vanilla = self.y_vanilla[instant, :]
@@ -262,7 +262,7 @@ if __name__ == '__main__':
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 200, "runs": 5, "seed": None, "optimizer_2": None, "epochs_LBFGS": 50000, 'dropout_rate': 0.005,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
-                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0
+                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "use_dropout": False
                   }
         params_t = None
         # TEST FILE

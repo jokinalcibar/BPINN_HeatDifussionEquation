@@ -60,8 +60,9 @@ class DropoutLinear(nn.Module):
         :param x: input tensor with shape [*, in_features]
         :return: the output tensor with shape [*, out_features]
         """
-        # Apply dropout during both training and testing
-        x = self.dropout(x)
+        # Apply dropout only during training
+        if self.training:
+            x = self.dropout(x)
         return self.linear(x)
 
 
@@ -147,8 +148,11 @@ class PINN_Dropout(nn.Module):
         t = t.to(self.device)
         x = x.to(self.device)
 
-        # Set model to training mode to enable dropout
-        self.u_model.train()
+        # Set model mode based on training parameter
+        if training:
+            self.u_model.train()
+        else:
+            self.u_model.eval()  # This disables dropout during evaluation
 
         # Compute u_t using the neural network
         xt = torch.cat((x, t), dim=1).to(self.device).requires_grad_(True)
@@ -384,7 +388,8 @@ class PINN_Dropout(nn.Module):
 
         return history
 
-    def evaluate(self, tau_test, x_test, mc_iterations=100, res_x_num=80):
+
+    def evaluate(self, tau_test, x_test, mc_iterations=100, res_x_num=80, use_dropout=False):
         RES_X_NUM = res_x_num
 
         with torch.no_grad():
@@ -392,7 +397,7 @@ class PINN_Dropout(nn.Module):
             tau = torch.tensor([[tau_test]])
             tau = tau.repeat(RES_X_NUM, 1)
             for i in range(mc_iterations):
-                u_ = self(tau, x_test, training=False)
+                u_ = self(tau, x_test, training=use_dropout)
                 u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
 
             Pred_mean = np.mean(u, axis=0)
