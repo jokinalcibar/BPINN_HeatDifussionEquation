@@ -395,7 +395,7 @@ class PINN_Bayesian(nn.Module):
             # u_bc = u_down + u_up #= (u_down - torch.index_select(A_,0,t_bc[:,0],)) + (u_up - torch.index_select(O_,0,t_bc[:,0])) #0
             A_u = torch.index_select(A_, 0, t_rand_idx[:, 0])
             K_u = torch.index_select(K_, 0, t_rand_idx[:, 0])
-            O_u = torch.index_select(O_, 0, t_rand_idx[:, 0])
+            #O_u = torch.index_select(O_, 0, t_rand_idx[:, 0])
             # loglik_bc_d = self.gaussian_log_likelihood(u_down, A_sel, sigma_bcu)
             # loglik_bc_u = self.gaussian_log_likelihood(u_up, O_sel, sigma_bcd)
             # loglik_bc = self.gaussian_log_likelihood(u_bc, torch.zeros_like(u_bc, device=self.device), sigma_bc)

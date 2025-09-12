@@ -7,7 +7,7 @@ remote_server_uri = "./results/mlruns"
 registered_model_name = "BPINN zarata"
 
 # Name for the MLflow run, used for logging purposes
-mlflow_run_name = "Noise"
+mlflow_run_name = "Sigma"
 
 
 # model artifact paths
