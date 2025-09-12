@@ -171,6 +171,7 @@ class Pipeline:
         self.testing_time = end_time - start_time
 
         self.results = pd.concat(all_results, ignore_index=True)
+        self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         if UNCERTAINTY_METRICS:
             self.results_p = self.results[self.results["X"].isin([0.0, 0.25, 0.5, 0.75, 1.0])]
             self.results_p = self.results_p[self.results_p["Instant"] % 5 == 0]
@@ -190,8 +191,8 @@ class Pipeline:
             metrics_image(self.score, cfg.results_path + "/score_metrics.png")
         run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(
             self.params["sigmaF"])
-        # self.results.to_csv("results/" + run_id + "results.csv")
-        self.results.to_csv(cfg.results_path + "result.csv", index=False)
+
+        self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         # Generate and save plots
         plot_training_history_MCD(self.history, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
@@ -257,9 +258,9 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
-        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
+        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 32, "nn_architecture": [2, 20, 20, 20, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
-                  "mc_inference": 50, "runs": 5, "seed": 1234, "optimizer_2": None, "epochs_LBFGS": 5000, 'dropout_rate': 0.01,
+                  "mc_inference": 200, "runs": 5, "seed": None, "optimizer_2": None, "epochs_LBFGS": 50000, 'dropout_rate': 0.005,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
                   "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0
                   }
@@ -314,3 +315,88 @@ if __name__ == '__main__':
             pipeline.get_metrics()
             pipeline.mlflow_save_params_metrics()
             pipeline.mlflow_save_artifacts()
+
+
+# # %% plot instant results
+# import pandas as pd
+# import matplotlib.pyplot as plt
+# import numpy as np
+#
+#
+# df_BPINN = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Document/Img/all_results.csv")
+# df_BPINN.rename(columns={
+#     df_BPINN.columns[3]: "Pred_mean_BPINN",
+#     df_BPINN.columns[4]: "Total_Unc_BPINN"
+# }, inplace=True)
+# df_BPINN = df_BPINN.drop(["Unnamed: 0", "Instant", "X", "Vanilla", "Ground_truth"], axis=1)
+#
+#
+# df_MCD = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Document/Img/result_1.csv")
+# df_MCD.rename(columns={
+#     df_MCD.columns[2]: "Pred_mean_MCD",
+#     df_MCD.columns[3]: "Total_Unc_MCD"
+# }, inplace=True)
+#
+# df = pd.concat([df_MCD, df_BPINN], axis=1)
+#
+# def plot_sol_conf_epistemic(results_df, img_path=None):
+#     instants = results_df['Instant'].unique()
+#
+#     full_mean = None
+#     full_unc = None
+#     full_true = None
+#     full_vanilla = None
+#
+#     for instant in instants:
+#         instant_data = results_df[results_df['Instant'] == instant]
+#         instant_data = instant_data.sort_values('X')
+#
+#         if full_mean is None:
+#             full_BPINN_mean = np.array(instant_data["Pred_mean_BPINN"])
+#             full_BPINN_unc = np.array(instant_data["Total_Unc_BPINN"])
+#             full_MCD_mean = np.array(instant_data["Pred_mean_MCD"])
+#             full_MCD_unc = np.array(instant_data["Total_Unc_MCD"])
+#             full_true = np.array(instant_data["Ground_truth"])
+#             full_vanilla = np.array(instant_data["Vanilla"])
+#         if instant in [0, 180, 360, 1089, 1500, 2900, 3510, 4029, 5730]:
+#             plt.figure(figsize=(12, 8))
+#             plt.plot(instant_data["X"], instant_data["Ground_truth"], 'r-', linewidth=2, label='Ground Truth')
+#             plt.plot(instant_data["X"], instant_data["Vanilla"], 'g-', linewidth=2, label='Vanilla PINN')
+#             plt.plot(instant_data["X"], instant_data["Pred_mean_BPINN"], 'b-', linewidth=2, label='BPINN Predictive Mean')
+#             plt.fill_between(
+#                 instant_data["X"],
+#                 instant_data['Pred_mean_BPINN'] - 2 * instant_data['Total_Unc_BPINN'],
+#                 instant_data['Pred_mean_BPINN'] + 2 * instant_data['Total_Unc_BPINN'],
+#                 alpha=0.2, color='blue', edgecolor='darkblue', linewidth=0.5,
+#                 label='BPINN Total Unc. (2σ)'
+#             )
+#             plt.plot(instant_data["X"], instant_data["Pred_mean_MCD"], color='black', linewidth=2, label='MCD Predictive Mean')
+#             plt.fill_between(
+#                 instant_data["X"],
+#                 instant_data['Pred_mean_MCD'] - 2 * instant_data['Total_Unc_MCD'],
+#                 instant_data['Pred_mean_MCD'] + 2 * instant_data['Total_Unc_MCD'],
+#                 alpha=0.3, color='gray', edgecolor='gray', linewidth=0.5,
+#                 label='MCD Total Unc. (2σ)'
+#             )
+#
+#             plt.title(f'1D Heat Equation at t = {instant/60:.2f} (hours)', fontsize=22, pad=20)
+#             plt.xlabel('Position (x)', fontsize=18, labelpad=10)
+#             plt.ylabel('Temperature ($\circ C$)', fontsize=18, labelpad=10)
+#             plt.grid(True, linestyle='--', alpha=0.5)
+#             plt.legend(fontsize=14, loc='best', framealpha=1)
+#             plt.xlim(instant_data["X"].min(), instant_data["X"].max())
+#             plt.ylim(
+#                 min(instant_data["Ground_truth"].min(), instant_data["Vanilla"].min(),
+#                         (instant_data["Pred_mean_BPINN"] - 2 * instant_data["Total_Unc_BPINN"]).min()) - 0.1,
+#                 max(instant_data["Ground_truth"].max(), instant_data["Vanilla"].max(),
+#                     (instant_data["Pred_mean_BPINN"] + 2 * instant_data["Total_Unc_BPINN"]).max()) + 0.1
+#             )
+#             plt.xticks(fontsize=15)
+#             plt.yticks(fontsize=15)
+#             plt.tight_layout()
+#             # plt.show()
+#             plt.savefig(f"/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/results/BPINN/experiment/img/instant_{instant:.2f}.svg",
+#                         bbox_inches="tight")
+#             plt.close()
+#
+# plot_sol_conf_epistemic(df)

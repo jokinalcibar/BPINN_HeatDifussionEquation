@@ -242,6 +242,7 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
                         bbox_extra_artists=collect_artists(plt),
                         bbox_inches="tight")
             plt.close()
+
     plt.figure(figsize=(12, 8))
     #plt.title(f'1D Heat Equation heatmap', fontsize=22, pad=20)
     plt.ylabel('Position (x)', fontsize=18, labelpad=10)

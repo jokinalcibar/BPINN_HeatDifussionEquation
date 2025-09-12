@@ -220,7 +220,7 @@ class PINN_Dropout(nn.Module):
             # ! Collocation Points
             x_rand = torch.rand(Nc, 1)
             t_rand_idx = torch.randint(Nbc, (Nc, 1), device=self.device)
-            tau_rand = torch.index_select(t_bc, 0, t_rand_idx[:, 0])
+            tau_rand = torch.index_select(tau_rand_bc, 0, t_rand_idx[:, 0])
 
             u_hat, u_t, u_x, u_xx = self(tau_rand, x_rand)
 
