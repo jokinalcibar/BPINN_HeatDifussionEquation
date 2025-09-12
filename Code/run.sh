@@ -1,16 +1,16 @@
 #!/bin/bash
 
-seed=1234
+seed=1238
 
 echo "Starting ML pipeline with all YAML configurations..."
 echo "-----------------------------------------------"
 
 for config in configs/*.yaml; do
-for i in {0..4}; do
+for i in {0..5}; do
     echo "Executing configuration: $config"
     echo "-----------------------------------------------"
     #python main_V3.py --config "$config" --params '{"seed":1234}'
-    python main_V3.py --config "$config" --params "{\"seed\":$((seed + i))}"
+    python main_V4.py --config "$config" --params "{\"seed\":$((seed + i))}"
     
     # Check if the command succeeded
     if [ $? -eq 0 ]; then

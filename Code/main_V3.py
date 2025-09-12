@@ -216,8 +216,9 @@ class Pipeline:
 
         end_time = time.time()
         self.testing_time = end_time - start_time
-
         self.results = pd.concat(all_results, ignore_index=True)
+        #pd.DataFrame(results).to_csv(cfg.results_path + '/all_results.csv')
+
         if UNCERTAINTY_METRICS:
             self.results_p = self.results[self.results["X"].isin([0.0, 0.25, 0.5, 0.75, 1.0])]
             self.results_p = self.results_p[self.results_p["Instant"] % 5 == 0]
@@ -308,7 +309,7 @@ if __name__ == '__main__':
         params = {"prior": "Laplace", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 50,
-                  "runs": 5, "seed": 1234,
+                  "runs": 5, "seed": 1236,
                   "optimizer_2": None, "pepochs": 10000,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points":5760,
                   "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
