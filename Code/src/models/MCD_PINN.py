@@ -396,16 +396,25 @@ class PINN_Dropout(nn.Module):
             u = np.zeros((mc_iterations, RES_X_NUM))
             tau = torch.tensor([[tau_test]])
             tau = tau.repeat(RES_X_NUM, 1)
-            for i in range(mc_iterations):
+            if use_dropout:
+                for i in range(mc_iterations):
+                    u_ = self(tau, x_test, training=use_dropout)
+                    u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
+            else:
                 u_ = self(tau, x_test, training=use_dropout)
-                u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
+                u = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
 
-            Pred_mean = np.mean(u, axis=0)
-            Epistemic = np.var(u, axis=0)
-            Epistemic_std = np.std(u, axis=0)
+            if use_dropout:
+                Pred_mean = np.mean(u, axis=0)
+                Epistemic = np.var(u, axis=0)
+                Epistemic_std = np.std(u, axis=0)
 
-            return {
-                'Pred_mean': Pred_mean,
-                'Epistemic': Epistemic_std,
-            }
+                return {
+                    'Pred_mean': Pred_mean,
+                    'Epistemic': Epistemic_std,
+                }
+            else:
+                return {
+                    'Pred_mean': u,
+                }
 

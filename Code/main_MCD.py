@@ -35,7 +35,7 @@ from src.models.BNN import *
 import configs.config as cfg
 from src.utils.file_processing import delete_all_files
 
-UNCERTAINTY_METRICS = True
+UNCERTAINTY_METRICS = False
 
 
 class Pipeline:
@@ -76,6 +76,7 @@ class Pipeline:
         self.sharp = None
         self.score = None
         self.picp = None
+        self.use_dropout = None
         self.params = parameters
         if self.params["seed"] is not None:
             torch.manual_seed(self.params["seed"])
@@ -102,6 +103,8 @@ class Pipeline:
         self.A_ = torch.tensor(A_, dtype=torch.float32)
         self.O_ = torch.tensor(O_, dtype=torch.float32)
         self.K_ = torch.tensor(K_, dtype=torch.float32)
+
+        self.use_dropout = self.params["use_dropout"]
 
     def preprocessing(self):
         self.logger.info("preprocessing data...")
@@ -155,15 +158,25 @@ class Pipeline:
             # results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
             u_true = self.y_fem[:, instant]
             u_vanilla = self.y_vanilla[instant, :]
-            instant_data = {
-                'Instant': instant,
-                #    'Load' : K_now,
-                'X': x.squeeze().numpy(),
-                'Pred_mean': results['Pred_mean'],
-                'Total_Unc': results['Epistemic'],
-                'Vanilla': u_vanilla,
-                'Ground_truth': u_true  # np.squeeze(u_true)
-            }
+            if self.use_dropout:
+                instant_data = {
+                    'Instant': instant,
+                    #    'Load' : K_now,
+                    'X': x.squeeze().numpy(),
+                    'Pred_mean': results['Pred_mean'],
+                    'Total_Unc': results['Epistemic'],
+                    'Vanilla': u_vanilla,
+                    'Ground_truth': u_true  # np.squeeze(u_true)
+                }
+            else:
+                instant_data = {
+                    'Instant': instant,
+                    #    'Load' : K_now,
+                    'X': x.squeeze().numpy(),
+                    'Pred_mean': results['Pred_mean'],
+                    'Vanilla': u_vanilla,
+                    'Ground_truth': u_true  # np.squeeze(u_true)
+                }
 
             all_results.append(pd.DataFrame(instant_data))
 
@@ -189,8 +202,6 @@ class Pipeline:
             metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
             metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
             metrics_image(self.score, cfg.results_path + "/score_metrics.png")
-        run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(
-            self.params["sigmaF"])
 
         self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         # Generate and save plots
@@ -218,14 +229,13 @@ class Pipeline:
             mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
             mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
             mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
-        mlflow.log_metric(f'picp', self.picp)
-        mlflow.log_metric(f"max_diff", self.diff_max)
-        mlflow.log_metric(f"mean_diff", self.diff_mean)
+            mlflow.log_metric(f'picp', self.picp)
+            mlflow.log_metric(f"max_diff", self.diff_max)
+            mlflow.log_metric(f"mean_diff", self.diff_mean)
 
         # Log training and testing times
         mlflow.log_metric("training_time", self.training_time)
         mlflow.log_metric("testing_time", self.testing_time)
-        mlflow.log_metric("metric_time", self.metric_time)
 
     def mlflow_save_artifacts(self):
         self.logger.info("Saving additional artifacts...")
@@ -258,11 +268,11 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
-        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 32, "nn_architecture": [2, 20, 20, 20, 1],
+        params = {"prior": "Laplace", "epochs": 150, "batch_size": 32, "nn_architecture": [2, 20, 20, 20, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 200, "runs": 5, "seed": None, "optimizer_2": None, "epochs_LBFGS": 50000, 'dropout_rate': 0.005,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
-                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "use_dropout": False
+                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "use_dropout": True
                   }
         params_t = None
         # TEST FILE
@@ -312,7 +322,7 @@ if __name__ == '__main__':
             pipeline.split_data()
             pipeline.model_training()
             pipeline.model_evaluation()
-            pipeline.get_metrics()
+            #pipeline.get_metrics()
             pipeline.mlflow_save_params_metrics()
             pipeline.mlflow_save_artifacts()
 
