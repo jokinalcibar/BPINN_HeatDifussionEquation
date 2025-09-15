@@ -139,7 +139,6 @@ class Pipeline:
         partial_results = []
 
         instants = list(range(0, len(self.T_), 1))
-        # instants = list(range(0, len(self.T_), 4))
 
         x = torch.linspace(0, 1, RES_X_NUM).reshape(-1, 1)
         start_time = time.time()
@@ -199,7 +198,8 @@ class Pipeline:
         if self.params["nn_architecture"][-1] == 2:
             plot_sol_conf(self.results, cfg.img_path)
         else:
-            self.diff_max, self.diff_mean, self.picp = plot_sol_conf_epistemic(self.results, self.K_, cfg.img_path)
+            # self.diff_max, self.diff_mean, self.picp = plot_sol_conf_epistemic(self.results, self.K_, cfg.img_path)
+            pass
 
         end_time = time.time()
         self.metric_time = end_time - start_time
@@ -218,9 +218,9 @@ class Pipeline:
             mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
             mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
             mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
-        mlflow.log_metric(f'picp', self.picp)
-        mlflow.log_metric(f"max_diff", self.diff_max)
-        mlflow.log_metric(f"mean_diff", self.diff_mean)
+            # mlflow.log_metric(f'picp', self.picp)
+        # mlflow.log_metric(f"max_diff", self.diff_max)
+        # mlflow.log_metric(f"mean_diff", self.diff_mean)
 
         # Log training and testing times
         mlflow.log_metric("training_time", self.training_time)
@@ -262,7 +262,7 @@ if __name__ == '__main__':
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 200, "runs": 5, "seed": None, "optimizer_2": None, "epochs_LBFGS": 50000, 'dropout_rate': 0.005,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
-                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "use_dropout": False
+                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "use_dropout": True
                   }
         params_t = None
         # TEST FILE

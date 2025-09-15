@@ -135,10 +135,11 @@ class PINN_Dropout(nn.Module):
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.u_model.to(self.device)
 
-    def forward(self, t, x, training=True):
+    def forward(self, t, x, mcd=True, training=True):
         """
         Predict residual function given a set of inputs
 
+        :param mcd: Monte Carlo Dropout (dropout in testing)
         :param t: time tensor with shape [batch_size, 1]
         :param x: tensor over x-spatial dimension with shape [batch_size, 1]
         :param training: Boolean to define if the model is training
@@ -149,7 +150,7 @@ class PINN_Dropout(nn.Module):
         x = x.to(self.device)
 
         # Set model mode based on training parameter
-        if training:
+        if mcd:
             self.u_model.train()
         else:
             self.u_model.eval()  # This disables dropout during evaluation
@@ -392,20 +393,28 @@ class PINN_Dropout(nn.Module):
     def evaluate(self, tau_test, x_test, mc_iterations=100, res_x_num=80, use_dropout=False):
         RES_X_NUM = res_x_num
 
-        with torch.no_grad():
-            u = np.zeros((mc_iterations, RES_X_NUM))
+        if use_dropout:
+            with torch.no_grad():
+                u = np.zeros((mc_iterations, RES_X_NUM))
+                tau = torch.tensor([[tau_test]])
+                tau = tau.repeat(RES_X_NUM, 1)
+                for i in range(mc_iterations):
+                    u_ = self(tau, x_test, mcd=use_dropout, training=False)
+                    u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
+
+                Pred_mean = np.mean(u, axis=0)
+                Epistemic = np.var(u, axis=0)
+                Epistemic_std = np.std(u, axis=0)
+        else:
             tau = torch.tensor([[tau_test]])
             tau = tau.repeat(RES_X_NUM, 1)
-            for i in range(mc_iterations):
-                u_ = self(tau, x_test, training=use_dropout)
-                u[i, :] = u_.reshape((RES_X_NUM)).detach().cpu().numpy()
+            u_ = self(tau, x_test, mcd=use_dropout, training=False)
+            Pred_mean = u_.detach().cpu().numpy().squeeze()
+            Epistemic = np.full_like(Pred_mean, 1e-8)
+            Epistemic_std = np.full_like(Pred_mean, 1e-8)
 
-            Pred_mean = np.mean(u, axis=0)
-            Epistemic = np.var(u, axis=0)
-            Epistemic_std = np.std(u, axis=0)
-
-            return {
-                'Pred_mean': Pred_mean,
-                'Epistemic': Epistemic_std,
-            }
+        return {
+            'Pred_mean': Pred_mean,
+            'Epistemic': Epistemic_std,
+        }
 
