@@ -154,21 +154,32 @@ class Pipeline:
             # results = self.model.evaluate(inputs, mc_iterations=self.params["mc_inference"])
             u_true = self.y_fem[:, instant]
             u_vanilla = self.y_vanilla[instant, :]
-            instant_data = {
-                'Instant': instant,
-                #    'Load' : K_now,
-                'X': x.squeeze().numpy(),
-                'Pred_mean': results['Pred_mean'],
-                'Total_Unc': results['Epistemic'],
-                'Vanilla': u_vanilla,
-                'Ground_truth': u_true  # np.squeeze(u_true)
-            }
+            if self.params["nn_architecture"][-1] == 2:
+                instant_data = {
+                    'Instant': instant,
+                    'X': x.squeeze().numpy(),
+                    'Pred_mean': results['Pred_mean'],
+                    'Total_Unc': results['Total_Unc'],
+                    'Aleatoric': results['Aleatoric'],
+                    'Epistemic': results['Epistemic'],
+                    'Vanilla': u_vanilla,
+                    'Ground_truth': u_true
+                }
+            else:
+                instant_data = {
+                    'Instant': instant,
+                    #    'Load' : K_now,
+                    'X': x.squeeze().numpy(),
+                    'Pred_mean': results['Pred_mean'],
+                    'Total_Unc': results['Epistemic'],
+                    'Vanilla': u_vanilla,
+                    'Ground_truth': u_true  # np.squeeze(u_true)
+                }
 
             all_results.append(pd.DataFrame(instant_data))
 
         end_time = time.time()
         self.testing_time = end_time - start_time
-
         self.results = pd.concat(all_results, ignore_index=True)
         self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         if UNCERTAINTY_METRICS:
@@ -198,8 +209,7 @@ class Pipeline:
         if self.params["nn_architecture"][-1] == 2:
             plot_sol_conf(self.results, cfg.img_path)
         else:
-            # self.diff_max, self.diff_mean, self.picp = plot_sol_conf_epistemic(self.results, self.K_, cfg.img_path)
-            pass
+            self.diff_max, self.diff_mean, self.picp = plot_sol_conf_epistemic(self.results, self.K_, cfg.img_path)
 
         end_time = time.time()
         self.metric_time = end_time - start_time
@@ -218,9 +228,9 @@ class Pipeline:
             mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
             mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
             mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
-            # mlflow.log_metric(f'picp', self.picp)
-        # mlflow.log_metric(f"max_diff", self.diff_max)
-        # mlflow.log_metric(f"mean_diff", self.diff_mean)
+        mlflow.log_metric(f'picp', self.picp)
+        mlflow.log_metric(f"max_diff", self.diff_max)
+        mlflow.log_metric(f"mean_diff", self.diff_mean)
 
         # Log training and testing times
         mlflow.log_metric("training_time", self.training_time)

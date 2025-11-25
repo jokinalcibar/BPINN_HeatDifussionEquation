@@ -382,8 +382,8 @@ class PINN_Bayesian(nn.Module):
             #K_sel = torch.index_select(K_, 0, t_bc[:, 0])
             #O_sel = torch.index_select(O_, 0, t_bc[:, 0])
             if self.layer_dims_list[-1] == 2:
-                u_up, u_up_var, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
                 u_down, u_down_var, _, _, _ = self(tau_rand_bc, torch.zeros_like(tau_rand_bc))
+                u_up, u_up_var, _, _, _ = self(tau_rand_bc, torch.ones_like(tau_rand_bc))
                 loglik_bc_d = self.gaussian_log_likelihood(u_down, A_, u_down_var)
                 loglik_bc_u = self.gaussian_log_likelihood(u_up, O_, u_up_var)
             else:
@@ -526,4 +526,5 @@ class PINN_Bayesian(nn.Module):
     #         u_mean = np.mean(u, axis=0)
     #         u_std = np.std(u, axis=0)
     #         return u_mean, u_std
+
 

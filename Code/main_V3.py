@@ -18,7 +18,6 @@ os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 # DEVICE = "cpu"
 import logging
 import time
-import torch
 
 import argparse
 from src.utils.automatic_execution import *
@@ -39,6 +38,7 @@ import configs.config as cfg
 from src.utils.file_processing import delete_all_files
 
 UNCERTAINTY_METRICS = True
+
 
 class Pipeline:
     def __init__(self, parameters):
@@ -93,7 +93,7 @@ class Pipeline:
 
         fT_, fO_, fA_, fK_ = load_data_fact(file_path=cfg.factory_path)
 
-        self.fT_ = torch.tensor(fT_, dtype=torch.float32) / 60 #/6 already done in load_data_fact
+        self.fT_ = torch.tensor(fT_, dtype=torch.float32) / 60  # /6 already done in load_data_fact
         self.fA_ = torch.tensor(fA_, dtype=torch.float32)
         self.fO_ = torch.tensor(fO_, dtype=torch.float32)
         self.fK_ = torch.tensor(fK_, dtype=torch.float32)
@@ -129,20 +129,21 @@ class Pipeline:
             SIGMA_1 = torch.FloatTensor([math.exp(-0)]).to(DEVICE)
             SIGMA_2 = torch.FloatTensor([math.exp(-6)]).to(DEVICE)
             prior_dist = ScaleMixtureGaussian(0.5, SIGMA_1, SIGMA_2)
+        # ? Factory-based Prior
         elif self.params["prior"] == "Factory":
             pprior_dist = Normal(0, 1)
             self.priormodel = NN_Bayesian(layer_dims_list=self.params["nn_architecture"],
-                                   weight_prior=pprior_dist, bias_prior=pprior_dist,
-                                   activation_function=self.params['activation'])
+                                          weight_prior=pprior_dist, bias_prior=pprior_dist,
+                                          activation_function=self.params['activation'])
             self.priormodel.fit(T_=self.fT_, A_=self.fA_, O_=self.fO_, K_=self.fK_,
-                           weight_ic=self.params["weight_ic"], weight_bcu=self.params["weight_bcu"],
-                           weight_bcd=self.params["weight_bcd"],
-                           n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
-                           check_path=cfg.checkpoint_path, history_path=cfg.history_path,
-                           #optimizer_2=self.params["optimizer_2"], n_respoints=self.params["n_respoints"],
-                           n0_points=self.params["n0_points"],
-                           sigmaI=self.params["sigmaI"], sigmaF=self.params["sigmaF"], sigmaB=self.params["sigmaB"]
-                           )
+                                weight_ic=self.params["weight_ic"], weight_bcu=self.params["weight_bcu"],
+                                weight_bcd=self.params["weight_bcd"],
+                                n_epochs=self.params["epochs"], lr=self.params["learning_rate"],
+                                check_path=cfg.checkpoint_path, history_path=cfg.history_path,
+                                # optimizer_2=self.params["optimizer_2"], n_respoints=self.params["n_respoints"],
+                                n0_points=self.params["n0_points"],
+                                sigmaI=self.params["sigmaI"], sigmaF=self.params["sigmaF"], sigmaB=self.params["sigmaB"]
+                                )
             prior_dist = Laplace(0, 1)
 
         self.model = PINN_Bayesian(layer_dims_list=self.params["nn_architecture"],
@@ -175,12 +176,11 @@ class Pipeline:
         instants = list(range(0, len(self.T_), 1))
         # instants = list(range(0, len(self.T_), 4))
 
-
         x = torch.linspace(0, 1, RES_X_NUM).reshape(-1, 1)
         start_time = time.time()
         for i, instant in enumerate(instants):
             print(f"Instant {i} evaluation")
-            #K_now = self.K_[instant]
+            # K_now = self.K_[instant]
             # tau_ = self.time[instant] #self.params["lambda_factor"] * instant
             # tau = torch.tensor([[tau_]]).repeat(80, 1)
             # inputs = torch.cat((x, tau), dim=1).requires_grad_(True)
@@ -217,7 +217,7 @@ class Pipeline:
         end_time = time.time()
         self.testing_time = end_time - start_time
         self.results = pd.concat(all_results, ignore_index=True)
-        #pd.DataFrame(results).to_csv(cfg.results_path + '/all_results.csv')
+        # pd.DataFrame(results).to_csv(cfg.results_path + '/all_results.csv')
 
         if UNCERTAINTY_METRICS:
             self.results_p = self.results[self.results["X"].isin([0.0, 0.25, 0.5, 0.75, 1.0])]
@@ -236,16 +236,16 @@ class Pipeline:
             metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
             metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
             metrics_image(self.score, cfg.results_path + "/score_metrics.png")
-        run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(self.params["sigmaF"])
-        #self.results.to_csv("results/" + run_id + "results.csv")
-        self.results.to_csv(cfg.results_path + "result.csv", index=False)
+        run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(
+            self.params["sigmaF"])
+        self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         # Generate and save plots
         plot_training_history(self.history, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
         if self.params["nn_architecture"][-1] == 2:
             plot_sol_conf(self.results, cfg.img_path)
         else:
-            self.diff_max, self.diff_mean,self.picp = plot_sol_conf_epistemic(self.results,self.K_, cfg.img_path)
+            self.diff_max, self.diff_mean, self.picp = plot_sol_conf_epistemic(self.results, self.K_, cfg.img_path)
 
         end_time = time.time()
         self.metric_time = end_time - start_time
@@ -287,8 +287,6 @@ if __name__ == '__main__':
     parser.add_argument('--params', help='JSON string of parameters')
     args = parser.parse_args()
 
-
-
     logging.basicConfig(level=logging.INFO)
 
     # set the tracking uri to log runs on a tracking server
@@ -311,16 +309,16 @@ if __name__ == '__main__':
                   "mc_inference": 50,
                   "runs": 5, "seed": 1236,
                   "optimizer_2": None, "pepochs": 10000,
-                  "n_respoints": 10000, "n0_points": 200, "nbc_points":5760,
+                  "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760,
                   "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
                   "weight_res": 0.0001,
                   "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0
                   }
         params_t = None
-        #TEST FILE
-        #args.config = 'configs/config_gaussian_100_5000.yaml'
+        # TEST FILE
+        # args.config = 'configs/config_gaussian_100_5000.yaml'
         # "configs/config_mixture_gaussian_50_neuron.yaml"
-        #args.params = '{"seed" : 1244}'  #"prior" : "Factory"}'
+        # args.params = '{"seed" : 1244}'  #"prior" : "Factory"}'
         if args.config:
             params_t = load_params_from_file(args.config)
             for k, v in params_t.items():
@@ -333,7 +331,7 @@ if __name__ == '__main__':
         if params_t is not None:
             print(params)
 
-        #else:
+        # else:
         #    params = {"prior": "Laplace", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
         #              "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
         #              "mc_inference": 5000, "lambda_factor": 0.05, "seed": 1234, "optimizer_2": None,
@@ -341,8 +339,8 @@ if __name__ == '__main__':
         #              "sigmaI": 0.1, "sigmaF":0.1, "sigmaB": 1.0
         #              }
 
-        #PIPE = None
-        if False: # params["runs"] > 1:
+        # PIPE = None
+        if False:  # params["runs"] > 1:
             PIPE = []
             for counter in range(params["runs"]):
                 run_params = params.copy()
