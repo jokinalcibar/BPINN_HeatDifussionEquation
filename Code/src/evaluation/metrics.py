@@ -51,3 +51,14 @@ def get_prob_metrics(results_df):
     df_score = pd.DataFrame(scoring_list)
 
     return df_acc, df_cal, df_sharp, df_score
+
+
+def prob_metric(results_df):
+    metrics = uct.metrics.get_all_metrics(results_df["Pred_mean"].values[::], results_df["Total_Unc"].values[::],
+                                          results_df["Ground_truth"].values[::])
+    metrics["accuracy"]["mse"] = ((results_df['Ground_truth'] - results_df['Pred_mean']) ** 2).mean()
+    df_acc = metrics["accuracy"]
+    df_cal = metrics["avg_calibration"]
+    df_sharp = metrics["sharpness"]
+    df_score = metrics["scoring_rule"]
+    return df_acc, df_cal, df_sharp, df_score

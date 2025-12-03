@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import uncertainty_toolbox as uct
 import pandas as pd
+from matplotlib.gridspec import GridSpec
 
 
 
@@ -40,6 +41,24 @@ def plot_training_history_TF(history, save_fig_path):
     epochs = range(1, len(history['elbo']) + 1)
 
     plt.plot(epochs, history['elbo'], label='Training ELBO', linewidth=2)
+    plt.plot(epochs, history['log_lik_i'], '--', label='Initial Condition Likelihood')
+    plt.plot(epochs, history['log_lik_f'], '--', label='PDE Likelihood')
+    plt.plot(epochs, history['log_lik_bc'], '--', label='Boundary Condition Likelihood')
+    plt.xlabel('Epoch')
+    plt.ylabel('Value')
+    plt.title('Training History')
+    plt.legend()
+    plt.grid(True)
+    fig.savefig(f"{save_fig_path}/training_losses.svg")
+    # plt.show()
+    plt.close(fig)
+
+def plot_training_history_MCD_TF(history, save_fig_path):
+    fig = plt.figure(figsize=(10, 6))
+
+    epochs = range(1, len(history['loss']) + 1)
+
+    plt.plot(epochs, history['loss'], label='Training NLL', linewidth=2)
     plt.plot(epochs, history['log_lik_i'], '--', label='Initial Condition Likelihood')
     plt.plot(epochs, history['log_lik_f'], '--', label='PDE Likelihood')
     plt.plot(epochs, history['log_lik_bc'], '--', label='Boundary Condition Likelihood')
@@ -623,50 +642,82 @@ def plot_sol_conf_total(results_df, load, img_path=None):
             full_true = np.vstack((full_true, np.array(instant_data["Ground_truth"])))
             full_unc = np.vstack((full_unc, np.array(instant_data["Total_Unc"])))
             full_vanilla = np.vstack((full_vanilla, np.array(instant_data["Vanilla"])))
-        if True:  # instant % 20 == 0:
-            plt.figure(figsize=(12, 8))
-            plt.plot(instant_data["X"], instant_data["Ground_truth"], 'r-', linewidth=2, label='Ground Truth')
-            plt.plot(instant_data["X"], instant_data["Vanilla"], 'g-', linewidth=2, label='Vanilla PINN')
-            plt.plot(instant_data["X"], instant_data["Pred_mean"], 'b-', linewidth=2, label='Predictive Mean')
-            plt.fill_between(
-                instant_data["X"],
-                instant_data['Pred_mean'] - 2 * instant_data['Epistemic'],
-                instant_data['Pred_mean'] + 2 * instant_data['Epistemic'],
-                alpha=0.2, color='blue', linewidth=0.5,
-                label='Epistemic Unc. (2σ)'
-            )
-            plt.fill_between(
-                instant_data["X"],
-                instant_data['Pred_mean'] - 2 * instant_data['Aleatoric'],
-                instant_data['Pred_mean'] + 2 * instant_data['Aleatoric'],
-                alpha=0.2, color='green', linewidth=0.5,
-                label='Aleatoric Unc. (2σ)'
-            )
-            plt.fill_between(
-                instant_data["X"],
-                instant_data['Pred_mean'] - 2 * instant_data['Total_Unc'],
-                instant_data['Pred_mean'] + 2 * instant_data['Total_Unc'],
-                alpha=0.1, color='red', edgecolor='darkred', linewidth=0.5,
-                label='Total Unc. (2σ)'
-            )
 
-            plt.title(f'1D Heat Equation at t = {instant / 60:.2f} (hours)', fontsize=28, pad=20)
-            plt.xlabel('Position (x)', fontsize=28, labelpad=5)
-            plt.ylabel(r'Temperature ($\circ C$)', fontsize=28, labelpad=5)
-            plt.grid(True, linestyle='--', alpha=0.5)
-            plt.legend(fontsize=28, loc='best', framealpha=1)
-            plt.xlim(instant_data["X"].min(), instant_data["X"].max())
-            plt.ylim(
-                min(instant_data["Ground_truth"].min(), instant_data["Vanilla"].min(),
-                    (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
-                max(instant_data["Ground_truth"].max(), instant_data["Vanilla"].max(),
-                    (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
-            )
-            plt.tight_layout(pad=0)
-            plt.savefig(f"{img_path}/instant_{instant:.2f}.svg",
-                        bbox_extra_artists=collect_artists(plt),
-                        bbox_inches="tight")
-            plt.close()
+        x = instant_data["X"].values
+
+        # ========= create composite figure (main + epistemic + aleatoric) =========
+        fig = plt.figure(figsize=(16, 6))
+        gs = GridSpec(
+            nrows=2, ncols=2,
+            width_ratios=[3.0, 1.5],
+            height_ratios=[1.0, 1.0],
+            wspace=0.25, hspace=0.25,
+            figure=fig
+        )
+
+        # main plot (left, spans both rows)
+        ax1 = fig.add_subplot(gs[:, 0])
+
+        # epistemic (top-right)
+        ax2 = fig.add_subplot(gs[0, 1])
+
+        # aleatoric (bottom-right)
+        ax3 = fig.add_subplot(gs[1, 1])
+
+        # ======================== SUBPLOT 1: MAIN =========================
+        ax1.plot(instant_data["X"], instant_data["Ground_truth"],
+                 'r-', linewidth=2, label='Ground Truth')
+        ax1.plot(instant_data["X"], instant_data["Vanilla"],
+                 'g-', linewidth=2, label='Vanilla PINN')
+        ax1.plot(instant_data["X"], instant_data["Pred_mean"],
+                 'b-', linewidth=2, label='Predictive Mean')
+
+        ax1.fill_between(
+            instant_data["X"],
+            instant_data['Pred_mean'] - 2 * instant_data['Total_Unc'],
+            instant_data['Pred_mean'] + 2 * instant_data['Total_Unc'],
+            alpha=0.1, color='blue', edgecolor='darkblue', linewidth=1, linestyle='--',
+            label='Total Unc. (2σ)'
+        )
+
+        ax1.set_title(f'1D Heat Equation at t = {instant / 60:.2f} (hours)',
+                      fontsize=20, pad=10)
+        ax1.set_xlabel('Position (x)', fontsize=16, labelpad=5)
+        ax1.set_ylabel(r'Temperature ($\circ C$)', fontsize=16, labelpad=5)
+        ax1.grid(True, linestyle='--', alpha=0.5)
+        ax1.legend(fontsize=12, loc='best', framealpha=1)
+        ax1.set_xlim(instant_data["X"].min(), instant_data["X"].max())
+        ax1.set_ylim(
+            min(instant_data["Ground_truth"].min(),
+                instant_data["Vanilla"].min(),
+                (instant_data["Pred_mean"] - 2 * instant_data["Total_Unc"]).min()) - 0.1,
+            max(instant_data["Ground_truth"].max(),
+                instant_data["Vanilla"].max(),
+                (instant_data["Pred_mean"] + 2 * instant_data["Total_Unc"]).max()) + 0.1
+        )
+
+        # =================== SUBPLOT 2: EPISTEMIC (TOP RIGHT) ===================
+        ax2.scatter(x, instant_data["Epistemic"],
+                    c='#8dd3c7', s=30, alpha=0.6, edgecolors='none')
+        ax2.set_ylabel('Epistemic\nuncertainty', fontsize=12)
+        ax2.tick_params(labelsize=11)
+        ax2.grid(True, linestyle='--', alpha=0.4)
+        # share x-axis visually, but hide tick labels
+        ax2.tick_params(axis='x', labelbottom=False)
+
+        # ================== SUBPLOT 3: ALEATORIC (BOTTOM RIGHT) =================
+        ax3.scatter(x, instant_data["Aleatoric"],
+                    c='#fc8d62', s=30, alpha=0.6, edgecolors='none')
+        ax3.set_xlabel('Position (x)', fontsize=12)
+        ax3.set_ylabel('Aleatoric\nuncertainty', fontsize=12)
+        ax3.tick_params(labelsize=11)
+        ax3.grid(True, linestyle='--', alpha=0.4)
+
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/instant_{instant:.2f}.svg",
+                    bbox_extra_artists=collect_artists(plt),
+                    bbox_inches="tight")
+        plt.close()
 
     plt.figure(figsize=(12, 8))
     # plt.title(f'1D Heat Equation heatmap', fontsize=22, pad=20)

@@ -5,6 +5,7 @@ Created on 5/2/25 at 12:32:37
 
 @author: jalcibar
 """
+import pandas as pd
 
 # mlflow ui --backend-store-uri "./Code/results/mlruns"
 # mlflow gc --backend-store-uri "./Code/results/mlruns"
@@ -34,7 +35,7 @@ from src.evaluation.plots2 import *
 from src.Prior.priors import *
 # from Code.src.models.BPINN import BayesianNeuralNetwork
 from src.models.BPINN_2 import *
-from src.models.BPINN_TF import BayesPINN
+from src.models.MCD_PINN_TF import MCDPINN
 from src.models.BNN import *
 import configs.config as cfg
 from src.utils.file_processing import delete_all_files
@@ -149,7 +150,7 @@ class Pipeline:
             prior_dist = Laplace(0, 1)
 
         print("Initialize BPINN")
-        self.model = BayesPINN(params=self.params, layer_dims_list=self.params["nn_architecture"], T_=self.T_, A_=self.A_, O_=self.O_, K_=self.K_)
+        self.model = MCDPINN(params=self.params, layer_dims_list=self.params["nn_architecture"], T_=self.T_, A_=self.A_, O_=self.O_, K_=self.K_)
 
         start_time = time.time()
         print("Training BPINN")
@@ -241,7 +242,7 @@ class Pipeline:
             self.params["sigmaF"])
         self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         # Generate and save plots
-        plot_training_history_TF(self.history, cfg.img_path)
+        plot_training_history_MCD_TF(self.history, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
         if self.params["nn_architecture"][-1] == 2:
             # plot_sol_conf(self.results, cfg.img_path)
@@ -260,7 +261,7 @@ class Pipeline:
         mlflow.log_params(self.params)
 
         # Log metric
-        mlflow.log_metric(f"training_loss", self.history["elbo"][-1])
+        mlflow.log_metric(f"training_loss", self.history["loss"][-1])
         if UNCERTAINTY_METRICS:
             mlflow.log_metric(f"test_mae", self.acc['mae'].values[0])
             mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
@@ -310,7 +311,7 @@ if __name__ == '__main__':
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 50, "runs": 5, "seed": 1236, "optimizer_2": None, "pepochs": 10000,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
-                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0
+                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "dropout_rate": 0.05,
                   }
         params_t = None
         # TEST FILE
