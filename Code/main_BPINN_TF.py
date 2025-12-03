@@ -272,10 +272,10 @@ class Pipeline:
             mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
             mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
             mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
-            mlflow.log_metric(f"test_mae", self.acc1['mae'].values[0])
-            mlflow.log_metric(f"test_mse", self.acc1['mse'].values[0])
-            mlflow.log_metric(f"test_crps", self.score1['crps'].values[0])
-            mlflow.log_metric(f"test_nll", self.score1['nll'].values[0])
+            mlflow.log_metric(f"test_mae", self.acc1['mae'])
+            mlflow.log_metric(f"test_mse", self.acc1['mse'])
+            mlflow.log_metric(f"test_crps", self.score1['crps'])
+            mlflow.log_metric(f"test_nll", self.score1['nll'])
         mlflow.log_metric(f'picp', self.picp)
         mlflow.log_metric(f"max_diff", self.diff_max)
         mlflow.log_metric(f"mean_diff", self.diff_mean)
@@ -400,6 +400,8 @@ def prob_metric(results_df):
     return df_acc, df_cal, df_sharp, df_score
 
 acc, cal, sharp, score = prob_metric(df_BPINN)
+
+acc['mae']
 
 
 # %% Get MCD results
