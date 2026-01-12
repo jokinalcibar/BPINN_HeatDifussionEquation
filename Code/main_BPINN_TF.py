@@ -84,7 +84,9 @@ class Pipeline:
         self.cal1 = None
         self.sharp1 = None
         self.score1 = None
+        self.picp_ = None
         self.picp = None
+        self.picp1 = None
         self.params = parameters
         if self.params["seed"] is not None:
             torch.manual_seed(self.params["seed"])
@@ -151,7 +153,7 @@ class Pipeline:
                                 n0_points=self.params["n0_points"],
                                 sigmaI=self.params["sigmaI"], sigmaF=self.params["sigmaF"], sigmaB=self.params["sigmaB"]
                                 )
-            prior_dist = Laplace(0, 1)
+
 
         print("Initialize BPINN")
         self.model = BayesPINN(params=self.params, layer_dims_list=self.params["nn_architecture"], T_=self.T_, A_=self.A_, O_=self.O_, K_=self.K_)
@@ -177,7 +179,7 @@ class Pipeline:
         partial_results = []
 
         instants = list(range(0, len(self.T_), 1))
-        # instants = list(range(0, len(self.T_), 4))
+        # instants = [0, 180, 360, 1089, 1500, 2900]
 
         x = tf.linspace(0.0, 1.0, RES_X_NUM)
         x = tf.reshape(x, (-1, 1))
@@ -197,26 +199,16 @@ class Pipeline:
             u_true = self.y_fem[:, instant]
             u_vanilla = self.y_vanilla[instant, :]
 
-            if self.params["nn_architecture"][-1] == 2:  # If output has 2 dimensions (mean + variance)
-                instant_data = {
-                    'Instant': instant,
-                    'X': x.numpy().squeeze(),
-                    'Pred_mean': results['Pred_mean'],
-                    'Total_Unc': results['Total_Unc'],
-                    'Aleatoric': results['Aleatoric'],
-                    'Epistemic': results['Epistemic'],
-                    'Vanilla': u_vanilla,
-                    'Ground_truth': u_true
-                }
-            else:
-                instant_data = {
-                    'Instant': instant,
-                    'X': x.numpy().squeeze(),
-                    'Pred_mean': results['Pred_mean'],
-                    'Total_Unc': results['Epistemic'],  # Assuming only epistemic uncertainty
-                    'Vanilla': u_vanilla,
-                    'Ground_truth': u_true
-                }
+            instant_data = {
+                'Instant': instant,
+                'X': x.numpy().squeeze(),
+                'Pred_mean': results['Pred_mean'],
+                'Total_Unc': results['Total_Unc'],
+                'Aleatoric': results['Aleatoric'],
+                'Epistemic': results['Epistemic'],
+                'Vanilla': u_vanilla,
+                'Ground_truth': u_true
+            }
 
             all_results.append(pd.DataFrame(instant_data))
 
@@ -237,23 +229,19 @@ class Pipeline:
         if UNCERTAINTY_METRICS:
             # Generate and save metrics
             # self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results)
-            self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results_p)
-            self.acc1, self.cal1, self.sharp1, self.score1 = prob_metric(self.results_p)
-            metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
-            metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
-            metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
-            metrics_image(self.score, cfg.results_path + "/score_metrics.png")
+            self.acc, self.cal, self.sharp, self.score, self.picp = get_prob_metrics_instant(self.results)
+            self.acc1, self.cal1, self.sharp1, self.score1, self.picp1 = prob_metric(self.results)
+            # metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
+            # metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
+            # metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
+            # metrics_image(self.score, cfg.results_path + "/score_metrics.png")
         run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(
             self.params["sigmaF"])
         self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         # Generate and save plots
         plot_training_history_TF(self.history, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
-        if self.params["nn_architecture"][-1] == 2:
-            # plot_sol_conf(self.results, cfg.img_path)
-            self.diff_max, self.diff_mean, self.picp = plot_sol_conf_total(self.results, self.K_, cfg.img_path)
-        else:
-            self.diff_max, self.diff_mean, self.picp = plot_sol_conf_epistemic(self.results, self.K_, cfg.img_path)
+        self.diff_max, self.diff_mean, self.picp_ = plot_sol_conf_total(self.results, self.K_, cfg.img_path)
 
         end_time = time.time()
         self.metric_time = end_time - start_time
@@ -268,15 +256,11 @@ class Pipeline:
         # Log metric
         mlflow.log_metric(f"training_loss", self.history["elbo"][-1])
         if UNCERTAINTY_METRICS:
-            mlflow.log_metric(f"test_mae", self.acc['mae'].values[0])
-            mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
-            mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
-            mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
             mlflow.log_metric(f"test_mae", self.acc1['mae'])
             mlflow.log_metric(f"test_mse", self.acc1['mse'])
             mlflow.log_metric(f"test_crps", self.score1['crps'])
             mlflow.log_metric(f"test_nll", self.score1['nll'])
-        mlflow.log_metric(f'picp', self.picp)
+        mlflow.log_metric(f'picp', self.picp1['picp'])
         mlflow.log_metric(f"max_diff", self.diff_max)
         mlflow.log_metric(f"mean_diff", self.diff_mean)
 
@@ -290,10 +274,12 @@ class Pipeline:
         mlflow.log_table(data=self.sharp, artifact_file="sharpness_results.json")
         mlflow.log_table(data=self.score, artifact_file="score_results.json")
         mlflow.log_table(data=self.cal, artifact_file="calibration_results.json")
+        mlflow.log_table(data=self.picp, artifact_file="coverage_results.json")
         mlflow.log_table(data=self.acc1, artifact_file="accuracy_results_1.json")
         mlflow.log_table(data=self.sharp1, artifact_file="sharpness_results_1.json")
         mlflow.log_table(data=self.score1, artifact_file="score_results_1.json")
         mlflow.log_table(data=self.cal1, artifact_file="calibration_results_1.json")
+        mlflow.log_table(data=self.picp1, artifact_file="coverage_results_1.json")
 
     def mlflow_save_artifacts(self):
         self.logger.info("Saving additional artifacts...")
@@ -385,115 +371,924 @@ if __name__ == '__main__':
             pipeline.mlflow_save_artifacts()
 
 
-
-# %% Get BPINN results
-df_BPINN = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/results_BPINN_TotalUnc.csv")
-
-def prob_metric(results_df):
-    metrics = uct.metrics.get_all_metrics(results_df["Pred_mean"].values[::], results_df["Total_Unc"].values[::],
-                                          results_df["Ground_truth"].values[::])
-    metrics["accuracy"]["mse"] = ((results_df['Ground_truth'] - results_df['Pred_mean']) ** 2).mean()
-    df_acc = metrics["accuracy"]
-    df_cal = metrics["avg_calibration"]
-    df_sharp = metrics["sharpness"]
-    df_score = metrics["scoring_rule"]
-    return df_acc, df_cal, df_sharp, df_score
-
-acc, cal, sharp, score = prob_metric(df_BPINN)
-
-acc['mae']
-
-
-# %% Get MCD results
-df_MCD = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/results_BPINN_MCD_TotalUnc.csv")
-
-
-acc_MCD, cal_MCD, sharp_MCD, score_MCD = prob_metric(df_MCD)
-
 #
-import pandas as pd
-import matplotlib.pyplot as plt
-import numpy as np
+# # %% Get BPINN results
+# df_BPINN_1 = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/BPINN_homos_results_1.csv")
+# df_BPINN_2 = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/BPINN_homos_results_2.csv")
+#
+#
+# def acc_metric(results_df):
+#     metrics = uct.metrics.get_all_accuracy_metrics(results_df["Vanilla"].values[::], results_df["Ground_truth"].values[::])
+#     metrics["mse"] = ((results_df['Ground_truth'] - results_df['Vanilla']) ** 2).mean()
+#     return pd.DataFrame([metrics])
+#
+#
+# def prob_metric(results_df, confidence_level=0.95):
+#     metrics = uct.metrics.get_all_metrics(results_df["Pred_mean"].values[::],
+#                                           results_df["Total_Unc"].values[::],
+#                                           results_df["Ground_truth"].values[::])
+#     metrics["accuracy"]["mse"] = ((results_df['Ground_truth'] - results_df['Pred_mean']) ** 2).mean()
+#
+#     # Calculate PICP
+#     pred_mean = results_df["Pred_mean"].values
+#     total_unc = results_df["Total_Unc"].values
+#     ground_truth = results_df["Ground_truth"].values
+#     # Z-score for normal distribution (1.96 for 95% confidence)
+#     z_score = 1.96 if confidence_level == 0.95 else np.abs(np.percentile(np.random.randn(1000000),
+#                                                                          (1 + confidence_level) * 50))
+#     # Calculate prediction interval
+#     lower = pred_mean - z_score * total_unc
+#     upper = pred_mean + z_score * total_unc
+#     # Calculate PICP metrics
+#     coverage = np.logical_and(ground_truth >= lower, ground_truth <= upper)
+#     picp_value = np.mean(coverage) * 100
+#     # Calculate MPIW (Mean Prediction Interval Width)
+#     mpiw_value = np.mean(upper - lower)
+#     df_picp = {
+#         "picp": picp_value,
+#         "mpiw": mpiw_value,
+#         "confidence_level": confidence_level * 100,
+#         "coverage_count": int(np.sum(coverage)),
+#         "total_points": len(coverage)
+#     }
+#
+#     df_acc = metrics["accuracy"]
+#     df_cal = metrics["avg_calibration"]
+#     df_sharp = metrics["sharpness"]
+#     df_score = metrics["scoring_rule"]
+#
+#     return df_acc, df_cal, df_sharp, df_score, df_picp
+#
+#
+# def compute_metrics_summary(acc_list, cal_list, sharp_list, score_list, picp_list):
+#
+#     def compute_stats_for_category(metrics_list, category_name):
+#         """Helper function to compute stats for a category of metrics"""
+#         # Collect all metric names
+#         metric_names = list(metrics_list[0].keys())
+#
+#         # Initialize dictionaries for means and stds
+#         means = {}
+#         stds = {}
+#
+#         # For each metric, collect values across all runs
+#         for metric in metric_names:
+#             values = [run[metric] for run in metrics_list]
+#             means[f"{metric}_mean"] = np.mean(values)
+#             stds[f"{metric}_std"] = np.std(values, ddof=1)  # sample std
+#
+#         return {f"{category_name}_mean": means, f"{category_name}_std": stds}
+#
+#     # Compute statistics for each category
+#     acc_stats = compute_stats_for_category(acc_list, "acc")
+#     cal_stats = compute_stats_for_category(cal_list, "cal")
+#     picp_stats = compute_stats_for_category(picp_list, "picp")
+#
+#     # Handle sharpness (single metric dictionaries)
+#     sharp_values = [s['sharp'] for s in sharp_list]
+#     sharp_stats = {
+#         "sharp_mean": {"sharp_mean": np.mean(sharp_values)},
+#         "sharp_std": {"sharp_std": np.std(sharp_values, ddof=1)}
+#     }
+#
+#     # Compute statistics for scores
+#     score_stats = compute_stats_for_category(score_list, "score")
+#
+#     # Combine all results
+#     results = {
+#         **acc_stats,
+#         **cal_stats,
+#         **picp_stats,
+#         **sharp_stats,
+#         **score_stats
+#     }
+#
+#     return results
+#
+#
+# def create_summary_table(acc_list, cal_list, sharp_list, score_list, picp_list):
+#     stats = compute_metrics_summary(acc_list, cal_list, sharp_list, score_list, picp_list)
+#
+#     summary = {}
+#
+#     # Process accuracy metrics
+#     for metric in acc_list[0].keys():
+#         mean_val = stats["acc_mean"][f"{metric}_mean"]
+#         std_val = stats["acc_std"][f"{metric}_std"]
+#         summary[f"acc_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#     # Process calibration metrics
+#     for metric in cal_list[0].keys():
+#         mean_val = stats["cal_mean"][f"{metric}_mean"]
+#         std_val = stats["cal_std"][f"{metric}_std"]
+#         summary[f"cal_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#     # Process PICP metrics
+#     for metric in picp_list[0].keys():
+#         # Skip non-numeric metrics if present
+#         if metric in ['confidence_level']:
+#             # For confidence level, just show the value (should be same across runs)
+#             summary[f"picp_{metric}"] = f"{picp_list[0][metric]:.1f}%"
+#         else:
+#             mean_val = stats["picp_mean"][f"{metric}_mean"]
+#             std_val = stats["picp_std"][f"{metric}_std"]
+#             if metric == 'picp':  # PICP is a percentage
+#                 summary[f"picp_{metric}"] = f"{mean_val:.1f}% ± {std_val:.1f}%"
+#             else:
+#                 summary[f"picp_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#     # Process sharpness
+#     sharp_mean = stats["sharp_mean"]["sharp_mean"]
+#     sharp_std = stats["sharp_std"]["sharp_std"]
+#     summary["sharp"] = f"{sharp_mean:.4f} ± {sharp_std:.4f}"
+#
+#     # Process score metrics
+#     for metric in score_list[0].keys():
+#         mean_val = stats["score_mean"][f"{metric}_mean"]
+#         std_val = stats["score_std"][f"{metric}_std"]
+#         summary[f"score_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#     return summary
+#
+#
+# def compute_Vanilla_metric_summary(acc_list):
+#
+#     def compute_stats_for_category(metrics_list, category_name):
+#         """Helper function to compute stats for a category of metrics"""
+#         # Collect all metric names
+#         metric_names = list(metrics_list[0].keys())
+#
+#         # Initialize dictionaries for means and stds
+#         means = {}
+#         stds = {}
+#
+#         # For each metric, collect values across all runs
+#         for metric in metric_names:
+#             values = [run[metric] for run in metrics_list]
+#             means[f"{metric}_mean"] = np.mean(values)
+#             stds[f"{metric}_std"] = np.std(values, ddof=1)  # sample std
+#
+#         return {f"{category_name}_mean": means, f"{category_name}_std": stds}
+#
+#     # Compute statistics for each category
+#     acc_stats = compute_stats_for_category(acc_list, "acc")
+#
+#
+#     # Combine all results
+#     results = {
+#         **acc_stats,
+#     }
+#
+#     return results
+#
+#
+# def create_Vanilla_summary_table(acc_list):
+#     stats = compute_Vanilla_metric_summary(acc_list)
+#
+#     summary = {}
+#
+#     # Process accuracy metrics
+#     for metric in acc_list[0].keys():
+#         mean_val = stats["acc_mean"][f"{metric}_mean"]
+#         std_val = stats["acc_std"][f"{metric}_std"]
+#         summary[f"acc_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#     return summary
+#
+#
+#
+#
+#
+# acc_1, cal_1, sharp_1, score_1, picp_1 = prob_metric(df_BPINN_1)
+# acc_2, cal_2, sharp_2, score_2, picp_2 = prob_metric(df_BPINN_2)
+#
+# acc_metric_1 = acc_metric(df_BPINN_1)
+# acc_metric_2 = acc_metric(df_BPINN_2)
+#
+# # Create lists from your data
+# acc_list = [acc_1, acc_2]
+# cal_list = [cal_1, cal_2]
+# sharp_list = [sharp_1, sharp_2]
+# score_list = [score_1, score_2]
+# picp_list = [picp_1, picp_2]
+# # Create lists from your data
+# acc_metric_list = [acc_metric_1, acc_metric_2]
+#
+#
+# formatted_summary = create_summary_table(acc_list, cal_list, sharp_list, score_list, picp_list)
+# print("\n\nFormatted Summary Table:")
+# for metric, value in formatted_summary.items():
+#     print(f"{metric}: {value}")
+#
+# formatted_summary = create_Vanilla_summary_table(acc_list)
+# print("\n\nFormatted Summary Table:")
+# for metric, value in formatted_summary.items():
+#     print(f"{metric}: {value}")
+#
+#
+#
+#
+# # %% Get BPINN instants results
+#
+# df_BPINN_1 = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/BPINN_heteros_results_1.csv")
+# df_BPINN_2 = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/BPINN_heteros_results_2.csv")
+#
+#
+#
+# def get_prob_metrics_instant(results_df, confidence_level=0.95):
+#
+#     accuracy_list = []
+#     calibration_list = []
+#     sharpness_list = []
+#     scoring_list = []
+#     picp_list = []
+#
+#     # instants = results_df['Instant'].unique()
+#     instants = [0, 60, 180, 360, 1080, 1500, 3000]
+#     # instants = [60]
+#
+#     # Z-score for normal distribution (1.96 for 95% confidence)
+#     z_score = 1.96 if confidence_level == 0.95 else np.abs(np.percentile(
+#         np.random.randn(1000000), (1 + confidence_level) * 50))
+#
+#     for instant in instants:
+#         df = results_df[results_df['Instant'] == instant]
+#         df.reset_index(inplace=True, drop=True)
+#         print(f"****** Instant {instant} ******")
+#         # Get original metrics
+#         metrics = uct.metrics.get_all_metrics(df["Pred_mean"].values[::],
+#                                               df["Total_Unc"].values[::],
+#                                               df["Ground_truth"].values[::])
+#
+#         metrics["accuracy"]["mse"] = ((df['Ground_truth'] - df['Pred_mean']) ** 2).mean()
+#
+#         # Add Instant column to each metric dictionary
+#         metrics["accuracy"]["Instant"] = instant
+#         metrics["avg_calibration"]["Instant"] = instant
+#         metrics["sharpness"]["Instant"] = instant
+#         metrics["scoring_rule"]["Instant"] = instant
+#
+#         # Calculate PICP for this instant
+#         pred_mean = df["Pred_mean"].values
+#         total_unc = df["Total_Unc"].values
+#         ground_truth = df["Ground_truth"].values
+#
+#         # Calculate prediction interval
+#         lower = pred_mean - z_score * total_unc
+#         upper = pred_mean + z_score * total_unc
+#
+#         # Calculate PICP metrics
+#         coverage = np.logical_and(ground_truth >= lower, ground_truth <= upper)
+#         picp_value = np.mean(coverage) * 100
+#         mpiw_value = np.mean(upper - lower)
+#
+#         # Create PICP dictionary
+#         picp_dict = {
+#             "picp": picp_value,
+#             "mpiw": mpiw_value,
+#             "confidence_level": confidence_level * 100,
+#             "coverage_count": int(np.sum(coverage)),
+#             "total_points": len(coverage),
+#             "Instant": instant
+#         }
+#
+#         accuracy_list.append(metrics["accuracy"])
+#         calibration_list.append(metrics["avg_calibration"])
+#         sharpness_list.append(metrics["sharpness"])
+#         scoring_list.append(metrics["scoring_rule"])
+#         picp_list.append(picp_dict)
+#
+#     # Convert lists to DataFrames
+#     df_acc = pd.DataFrame(accuracy_list)
+#     df_cal = pd.DataFrame(calibration_list)
+#     df_sharp = pd.DataFrame(sharpness_list)
+#     df_score = pd.DataFrame(scoring_list)
+#     df_picp = pd.DataFrame(picp_list)
+#
+#     return df_acc, df_cal, df_sharp, df_score, df_picp
+#
+#
+#
+# def compute_metrics_summary(acc_list, cal_list, sharp_list, score_list, picp_list):
+#
+#     def compute_stats_for_category(metrics_list, category_name):
+#         """Helper function to compute stats for a category of metrics"""
+#         # Collect all metric names
+#         metric_names = list(metrics_list[0].keys())
+#
+#         # Initialize dictionaries for means and stds
+#         means = {}
+#         stds = {}
+#
+#         # For each metric, collect values across all runs
+#         for metric in metric_names:
+#             values = [run[metric] for run in metrics_list]
+#             means[f"{metric}_mean"] = np.mean(values)
+#             stds[f"{metric}_std"] = np.std(values, ddof=1)  # sample std
+#
+#         return {f"{category_name}_mean": means, f"{category_name}_std": stds}
+#
+#     # Compute statistics for each category
+#     acc_stats = compute_stats_for_category(acc_list, "acc")
+#     cal_stats = compute_stats_for_category(cal_list, "cal")
+#     picp_stats = compute_stats_for_category(picp_list, "picp")
+#
+#     # Handle sharpness (single metric dictionaries)
+#     sharp_values = [s['sharp'] for s in sharp_list]
+#     sharp_stats = {
+#         "sharp_mean": {"sharp_mean": np.mean(sharp_values)},
+#         "sharp_std": {"sharp_std": np.std(sharp_values, ddof=1)}
+#     }
+#
+#     # Compute statistics for scores
+#     score_stats = compute_stats_for_category(score_list, "score")
+#
+#     # Combine all results
+#     results = {
+#         **acc_stats,
+#         **cal_stats,
+#         **picp_stats,
+#         **sharp_stats,
+#         **score_stats
+#     }
+#
+#     return results
+#
+#
+# def create_summary_table_by_instant(acc_list, cal_list, sharp_list, score_list, picp_list):
+#     """
+#     Create summary tables for each instant separately.
+#     Returns a dictionary where keys are instants and values are summary dictionaries.
+#     """
+#
+#     # Get all unique instants
+#     all_instants = sorted(picp_list[0]['Instant'].unique())
+#
+#     instant_summaries = {}
+#
+#     for instant in all_instants:
+#         # Filter data for this instant across all runs
+#         acc_instant_runs = [df[df['Instant'] == instant] for df in acc_list]
+#         cal_instant_runs = [df[df['Instant'] == instant] for df in cal_list]
+#         sharp_instant_runs = [df[df['Instant'] == instant] for df in sharp_list]
+#         score_instant_runs = [df[df['Instant'] == instant] for df in score_list]
+#         picp_instant_runs = [df[df['Instant'] == instant] for df in picp_list]
+#
+#         # Convert to dictionaries for compute_metrics_summary
+#         # Extract first row from each filtered DataFrame (should be only one row per instant)
+#         acc_dicts = [df.iloc[0].to_dict() for df in acc_instant_runs]
+#         cal_dicts = [df.iloc[0].to_dict() for df in cal_instant_runs]
+#         sharp_dicts = [{'sharp': df.iloc[0]['sharp']} for df in sharp_instant_runs]
+#         score_dicts = [df.iloc[0].to_dict() for df in score_instant_runs]
+#         picp_dicts = [df.iloc[0].to_dict() for df in picp_instant_runs]
+#
+#         # Compute stats for this instant
+#         stats = compute_metrics_summary(acc_dicts, cal_dicts, sharp_dicts, score_dicts, picp_dicts)
+#
+#         summary = {}
+#
+#         # Process accuracy metrics
+#         for metric in acc_dicts[0].keys():
+#             if metric != 'Instant':  # Skip Instant column
+#                 mean_val = stats["acc_mean"][f"{metric}_mean"]
+#                 std_val = stats["acc_std"][f"{metric}_std"]
+#                 summary[f"acc_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#         # Process calibration metrics
+#         for metric in cal_dicts[0].keys():
+#             if metric != 'Instant':  # Skip Instant column
+#                 mean_val = stats["cal_mean"][f"{metric}_mean"]
+#                 std_val = stats["cal_std"][f"{metric}_std"]
+#                 summary[f"cal_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#         # Process PICP metrics
+#         for metric in picp_dicts[0].keys():
+#             if metric != 'Instant':  # Skip Instant column
+#                 if metric in ['confidence_level']:
+#                     # For confidence level, just show the value (should be same across runs)
+#                     confidence_value = picp_dicts[0][metric]
+#                     summary[f"picp_{metric}"] = f"{confidence_value:.1f}%"
+#                 else:
+#                     mean_val = stats["picp_mean"][f"{metric}_mean"]
+#                     std_val = stats["picp_std"][f"{metric}_std"]
+#                     if metric == 'picp':  # PICP is a percentage
+#                         summary[f"picp_{metric}"] = f"{mean_val:.1f}% ± {std_val:.1f}%"
+#                     else:
+#                         summary[f"picp_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#         # Process sharpness
+#         sharp_mean = stats["sharp_mean"]["sharp_mean"]
+#         sharp_std = stats["sharp_std"]["sharp_std"]
+#         summary["sharp"] = f"{sharp_mean:.4f} ± {sharp_std:.4f}"
+#
+#         # Process score metrics
+#         for metric in score_dicts[0].keys():
+#             if metric != 'Instant':  # Skip Instant column
+#                 mean_val = stats["score_mean"][f"{metric}_mean"]
+#                 std_val = stats["score_std"][f"{metric}_std"]
+#                 summary[f"score_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#         instant_summaries[instant] = summary
+#
+#     return instant_summaries
+#
+#
+#
+#
+# def get_Vanilla_metrics_instant(results_df, confidence_level=0.95):
+#
+#     accuracy_list = []
+#
+#     # instants = results_df['Instant'].unique()
+#     instants = [0, 60, 180, 360, 1080, 1500, 3000]
+#     # instants = [60]
+#
+#     for instant in instants:
+#         df = results_df[results_df['Instant'] == instant]
+#         df.reset_index(inplace=True, drop=True)
+#         print(f"****** Instant {instant} ******")
+#         # Get original metrics
+#         metrics = uct.metrics.get_all_accuracy_metrics(df["Vanilla"].values[::], df["Ground_truth"].values[::])
+#         metrics["mse"] = ((df['Ground_truth'] - df['Vanilla']) ** 2).mean()
+#         # Add Instant column to each metric dictionary
+#         metrics["Instant"] = instant
+#         accuracy_list.append(metrics)
+#
+#     df_acc = pd.DataFrame(accuracy_list)
+#     return df_acc
+#
+#
+#
+# def compute_Vanilla_metrics_summary(acc_list):
+#
+#     def compute_stats_for_category(metrics_list, category_name):
+#         """Helper function to compute stats for a category of metrics"""
+#         # Collect all metric names
+#         metric_names = list(metrics_list[0].keys())
+#
+#         # Initialize dictionaries for means and stds
+#         means = {}
+#         stds = {}
+#
+#         # For each metric, collect values across all runs
+#         for metric in metric_names:
+#             values = [run[metric] for run in metrics_list]
+#             means[f"{metric}_mean"] = np.mean(values)
+#             stds[f"{metric}_std"] = np.std(values, ddof=1)  # sample std
+#
+#         return {f"{category_name}_mean": means, f"{category_name}_std": stds}
+#
+#     # Compute statistics for each category
+#     acc_stats = compute_stats_for_category(acc_list, "acc")
+#
+#     # Combine all results
+#     results = {
+#         **acc_stats,
+#     }
+#     return results
+#
+#
+# def create_Vanilla_summary_table_by_instant(acc_list):
+#     """
+#     Create summary tables for each instant separately.
+#     Returns a dictionary where keys are instants and values are summary dictionaries.
+#     """
+#
+#     # Get all unique instants
+#     all_instants = sorted(acc_list[0]['Instant'].unique())
+#
+#     instant_summaries = {}
+#
+#     for instant in all_instants:
+#         # Filter data for this instant across all runs
+#         acc_instant_runs = [df[df['Instant'] == instant] for df in acc_list]
+#
+#         # Convert to dictionaries for compute_metrics_summary
+#         # Extract first row from each filtered DataFrame (should be only one row per instant)
+#         acc_dicts = [df.iloc[0].to_dict() for df in acc_instant_runs]
+#
+#         # Compute stats for this instant
+#         stats = compute_Vanilla_metrics_summary(acc_dicts)
+#
+#         summary = {}
+#
+#         # Process accuracy metrics
+#         for metric in acc_dicts[0].keys():
+#             if metric != 'Instant':  # Skip Instant column
+#                 mean_val = stats["acc_mean"][f"{metric}_mean"]
+#                 std_val = stats["acc_std"][f"{metric}_std"]
+#                 summary[f"acc_{metric}"] = f"{mean_val:.4f} ± {std_val:.4f}"
+#
+#         instant_summaries[instant] = summary
+#
+#     return instant_summaries
+#
+#
+#
+# acc_1, cal_1, sharp_1, score_1, picp_1 = get_prob_metrics_instant(df_BPINN_1)
+# acc_2, cal_2, sharp_2, score_2, picp_2 = get_prob_metrics_instant(df_BPINN_2)
+#
+# acc_metric_1 = get_Vanilla_metrics_instant(df_BPINN_1)
+# acc_metric_2 = get_Vanilla_metrics_instant(df_BPINN_2)
+#
+# # Create lists from your data
+# acc_list = [acc_1, acc_2]
+# cal_list = [cal_1, cal_2]
+# sharp_list = [sharp_1, sharp_2]
+# score_list = [score_1, score_2]
+# picp_list = [picp_1, picp_2]
+#
+# # Create lists from your data
+# acc_metric_list = [acc_metric_1, acc_metric_2]
+#
+#
+# # Get the instant summaries
+# instant_summaries = create_summary_table_by_instant(acc_list, cal_list, sharp_list, score_list, picp_list)
+# for instant, summary in instant_summaries.items():
+#     print(f"\n{'='*60}")
+#     print(f"Summary for Instant {instant}:")
+#     print(f"{'='*60}")
+#     for metric, value in summary.items():
+#         print(f"{metric}: {value}")
+#     print()
+#
+# # Get the instant summaries
+# instant_summaries = create_Vanilla_summary_table_by_instant(acc_metric_list)
+# for instant, summary in instant_summaries.items():
+#     print(f"\n{'='*60}")
+#     print(f"Summary for Instant {instant}:")
+#     print(f"{'='*60}")
+#     for metric, value in summary.items():
+#         print(f"{metric}: {value}")
+#     print()
 
 
-df_BPINN = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/results_BPINN_TotalUnc.csv")
-df_BPINN.rename(columns={
-    df_BPINN.columns[2]: "Pred_mean_BPINN",
-    df_BPINN.columns[3]: "Total_Unc_BPINN",
-    df_BPINN.columns[4]: "Aleatoric_BPINN",
-    df_BPINN.columns[5]: "Epistemic_BPINN"
-}, inplace=True)
-df_BPINN = df_BPINN.drop(["Unnamed: 0", "Instant", "X", "Vanilla", "Ground_truth"], axis=1)
+
+# # %% plot 1
+# import pandas as pd
+# import matplotlib.pyplot as plt
+# import numpy as np
+#
+#
+# df_BPINN = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/result_BPINN_Heteros.csv")
+# df_BPINN.rename(columns={
+#     df_BPINN.columns[2]: "Pred_mean_BPINN",
+#     df_BPINN.columns[3]: "Total_Unc_BPINN",
+#     df_BPINN.columns[4]: "Aleatoric_BPINN",
+#     df_BPINN.columns[5]: "Epistemic_BPINN"
+# }, inplace=True)
+# df_BPINN = df_BPINN.drop(["Instant", "X", "Vanilla", "Ground_truth"], axis=1)
+#
+#
+# df_MCD = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/result_DPINN_Heteros.csv")
+# df_MCD.rename(columns={
+#     df_MCD.columns[2]: "Pred_mean_MCD",
+#     df_MCD.columns[3]: "Total_Unc_MCD",
+#     df_MCD.columns[4]: "Aleatoric_MCD",
+#     df_MCD.columns[5]: "Epistemic_MCD"
+# }, inplace=True)
+#
+# df = pd.concat([df_MCD, df_BPINN], axis=1)
+#
+# def plot_sol_conf_total(results_df, img_path=None):
+#     # instants = results_df['Instant'].unique()
+#     # instants = [0, 180, 360, 1089, 1500, 2900]
+#     instants = [0, 180, 360, 1080, 1500, 3000]
+#     # instants = [0, 180]
+#
+#     full_mean = None
+#     full_unc = None
+#     full_true = None
+#     full_vanilla = None
+#
+#     for instant in instants:
+#         instant_data = results_df[results_df['Instant'] == instant]
+#         instant_data = instant_data.sort_values('X')
+#
+#         x = instant_data["X"].values
+#
+#         # ========= create composite figure (main + epistemic + aleatoric) =========
+#         fig, ax1 = plt.subplots()
+#         # Ground truth
+#         ax1.plot(instant_data["X"], instant_data["Ground_truth"],
+#                  'r-', linewidth=2, label='Ground Truth')
+#
+#         # Vanilla PINN
+#         ax1.plot(instant_data["X"], instant_data["Vanilla"],
+#                  'g-', linewidth=2, label='Vanilla PINN')
+#
+#         # MCD model prediction
+#         ax1.plot(instant_data["X"], instant_data["Pred_mean_MCD"],
+#                  'm-', linewidth=2, label='MCD Predictive Mean')
+#
+#         # BPINN model prediction
+#         ax1.plot(instant_data["X"], instant_data["Pred_mean_BPINN"],
+#                  'b-', linewidth=2, label='BPINN Predictive Mean')
+#
+#
+#         # BPINN uncertainty (2σ)
+#         ax1.fill_between(
+#             instant_data["X"],
+#             instant_data['Pred_mean_BPINN'] - 2 * instant_data['Total_Unc_BPINN'],
+#             instant_data['Pred_mean_BPINN'] + 2 * instant_data['Total_Unc_BPINN'],
+#             alpha=0.2, color='blue', edgecolor='darkblue', linewidth=1,
+#             linestyle='--', label='BPINN Total Unc. (2σ)'
+#         )
+#
+#         # MCD
+#         ax1.fill_between(
+#             instant_data["X"],
+#             instant_data['Pred_mean_MCD'] - instant_data['Total_Unc_MCD'],
+#             instant_data['Pred_mean_MCD'] + instant_data['Total_Unc_MCD'],
+#             alpha=0.15, color='magenta', edgecolor='darkmagenta', linewidth=1,
+#             linestyle='--', label='MCD Total Unc. (2σ)'
+#         )
+#
+#         ax1.set_title(f'1D Heat Equation at t = {instant / 60:.2f} (hours)',
+#                       fontsize=20, pad=10)
+#         ax1.set_xlabel('Position (x)', fontsize=16, labelpad=5)
+#         ax1.set_ylabel(r'Temperature ($\circ C$)', fontsize=16, labelpad=5)
+#         # ax1.grid(True, linestyle='--', alpha=0.5)
+#         ax1.legend(fontsize=12, loc='best', framealpha=1)
+#         ax1.set_xlim(instant_data["X"].min(), instant_data["X"].max())
+#         y_min = min(
+#             instant_data["Ground_truth"].min(),
+#             instant_data["Vanilla"].min(),
+#             (instant_data["Pred_mean_MCD"] - 2 * instant_data["Total_Unc_MCD"]).min(),
+#             (instant_data["Pred_mean_BPINN"] - 2 * instant_data["Total_Unc_BPINN"]).min()
+#         ) - 0.1
+#
+#         y_max = max(
+#             instant_data["Ground_truth"].max(),
+#             instant_data["Vanilla"].max(),
+#             (instant_data["Pred_mean_MCD"] + 2 * instant_data["Total_Unc_MCD"]).max(),
+#             (instant_data["Pred_mean_BPINN"] + 2 * instant_data["Total_Unc_BPINN"]).max()
+#         ) + 0.1
+#
+#         ax1.set_ylim(y_min, y_max)
+#
+#
+#         plt.tight_layout(pad=0)
+#         plt.show()
+#         fig.savefig(f"/home/jalcibar/Downloads/instant_{instant:.2f}.svg", format='svg', bbox_inches='tight')
+#         plt.close()
+#
+# plot_sol_conf_total(df)
+#
+# # %% Aleatoric and Epistemic
+#
+# import seaborn as sns
+# import matplotlib.pyplot as plt
+# import numpy as np
+# import matplotlib
+#
+# df = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/result_BPINN_Heteros.csv")
+#
+#
+# # Assuming aleatoric and epistemic uncertainties are arrays of shape (5760,)
+# aleatoric = df['Aleatoric'].values
+# epistemic = df['Epistemic'].values
+#
+# # ! 2. Hexbin Plot for Large Datasets
+# plt.figure(figsize=(10, 8))
+# hb = plt.hexbin(aleatoric, epistemic, gridsize=50, cmap='Blues', bins='log')
+# plt.xlabel('Aleatoric Uncertainty')
+# plt.ylabel('Epistemic Uncertainty')
+# plt.title('Uncertainty Distribution - Hexbin')
+# cb = plt.colorbar(hb)
+# cb.set_label('log10(count)')
+# plt.show()
+# # ! 3. Time-Aggregated Scatter with Transparency
+# plt.figure(figsize=(10, 8))
+#
+# # Option A: Aggregate by hour (96 points instead of 5760)
+# hourly_ale = df.groupby(df.index // 60)['Aleatoric'].mean()
+# hourly_epi = df.groupby(df.index // 60)['Epistemic'].mean()
+#
+# plt.scatter(hourly_ale, hourly_epi, alpha=0.6, s=50,
+#            c=np.arange(len(hourly_ale)), cmap='plasma')
+# plt.xlabel('Average Aleatoric Uncertainty (per hour)')
+# plt.ylabel('Average Epistemic Uncertainty (per hour)')
+# plt.colorbar(label='Hour (0-95)')
+# plt.title('Hourly Average Uncertainty Distribution')
+# plt.show()
+# # ! 4. Animated Time Progression
+# from matplotlib.animation import FuncAnimation
+#
+# fig, ax = plt.subplots(figsize=(10, 8))
+# scat = ax.scatter([], [], alpha=0.5, s=20)
+# ax.set_xlim(aleatoric.min(), aleatoric.max())
+# ax.set_ylim(epistemic.min(), epistemic.max())
+# ax.set_xlabel('Aleatoric Uncertainty')
+# ax.set_ylabel('Epistemic Uncertainty')
+#
+# def update(frame):
+#     # Show last N minutes in a moving window
+#     window_size = 120  # 2 hours
+#     start = max(0, frame - window_size)
+#     scat.set_offsets(np.c_[aleatoric[start:frame], epistemic[start:frame]])
+#     ax.set_title(f'Uncertainty Evolution - Minute {frame}')
+#     return scat,
+#
+# ani = FuncAnimation(fig, update, frames=range(0, len(aleatoric), 60),  # every hour
+#                    interval=100, blit=True)
+# plt.show()
+# # ! 5. Density by Time Periods
+# fig, axes = plt.subplots(2, 2, figsize=(12, 10))
+#
+# # Day 1 vs Day 2
+# periods = {
+#     'Day 1': (0, 1440),
+#     'Day 2': (1440, 2880),
+#     'Day 3': (2880, 4320),
+#     'Day 4': (4320, 5760)
+# }
+#
+# for ax, (title, (start, end)) in zip(axes.flat, periods.items()):
+#     mask = (df.index >= start) & (df.index < end)
+#     sns.kdeplot(x=df.loc[mask, 'Aleatoric'],
+#                y=df.loc[mask, 'Epistemic'],
+#                ax=ax, fill=True, alpha=0.8, cmap='viridis')
+#     ax.set_title(title, fontsize=16,)
+#     ax.set_xlabel('Aleatoric', fontsize=14)
+#     ax.set_ylabel('Epistemic', fontsize=14)
+#
+# plt.tight_layout(pad=2.0, h_pad=2.5, w_pad=2.5)
+# fig.savefig(f"/home/jalcibar/Downloads/Uncertainty_Density.svg", format='svg', bbox_inches='tight')
+#
+# plt.show()
+#
+# # %% ! 5. Density by Time Periods with Colorbars
+# fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+#
+# # Day 1 vs Day 2
+# periods = {
+#     'Day 1': (0, 1440),
+#     'Day 2': (1440, 2880),
+#     'Day 3': (2880, 4320),
+#     'Day 4': (4320, 5760)
+# }
+#
+# for ax, (title, (start, end)) in zip(axes.flat, periods.items()):
+#     mask = (df.index >= start) & (df.index < end)
+#
+#     # Create the KDE plot and capture the artist
+#     kde_plot = sns.kdeplot(
+#         x=df.loc[mask, 'Aleatoric'],
+#         y=df.loc[mask, 'Epistemic'],
+#         ax=ax,
+#         fill=True,
+#         alpha=0.8,
+#         cmap='viridis'
+#     )
+#
+#     # Get the contour collection for the colorbar
+#     collections = ax.collections
+#     if collections:
+#         # Get the actual density range
+#         contour = collections[-1]
+#         vmin, vmax = contour.get_clim()
+#         # Add colorbar for this subplot
+#         cbar = plt.colorbar(collections[-1], ax=ax, pad=0.02)
+#         cbar.set_label('Density', fontsize=12, rotation=270, labelpad=20)
+#         # cbar.mappable.set_clim(0, 0.5)
+#         # Relabel the ticks to show 0-1 range
+#         cbar.set_ticks([vmin, (vmin + vmax) / 2, vmax])
+#         cbar.set_ticklabels(['0', '0.5', '1'])
+#
+#     ax.set_title(title, fontsize=16)
+#     ax.set_xlabel('Aleatoric', fontsize=14)
+#     ax.set_ylabel('Epistemic', fontsize=14)
+#
+# plt.tight_layout(pad=2.0, h_pad=2.5, w_pad=2.5)
+# fig.savefig(f"/home/jalcibar/Downloads/Uncertainty_Density.svg", format='svg', bbox_inches='tight')
+# plt.show()
+#
+# # %% Sensitivity analysis
+# import numpy as np
+# import matplotlib.pyplot as plt
+#
+# # Data: CRPS[I][R] in the order [B1, B2, B3, B4]
+# # B1=2880, B2=5760, B3=8640, B4=11520
+# crps_values = {
+#     5: {
+#         5000:  [3.181, 2.349, 2.084, 2.704],  # I1, R1
+#         10000: [2.760, 1.671, 0.971, 0.662],  # I1, R2
+#         20000: [3.192, 2.291, 1.332, 1.591],  # I1, R3
+#     },
+#     100: {
+#         5000:  [2.863, 2.355, 2.112, 2.295],  # I2, R1
+#         10000: [2.553, 2.256, 2.039, 1.731],  # I2, R2
+#         20000: [2.440, 1.823, 1.553, 1.787],  # I2, R3
+#     },
+#     200: {
+#         5000:  [3.026, 2.420, 1.855, 2.137],  # I3, R1
+#         10000: [2.695, 2.379, 1.897, 1.964],  # I3, R2
+#         20000: [2.482, 2.344, 1.848, 1.314],  # I3, R3
+#     },
+# }
+#
+# # Standard deviations from the table: std[I][R] in order [B1, B2, B3, B4]
+# crps_std = {
+#     5: {
+#         5000:  [0.25, 0.31, 0.21, 0.44],
+#         10000: [0.51, 0.22, 0.11, 0.06],
+#         20000: [0.52, 0.05, 0.02, 0.26],
+#     },
+#     100: {
+#         5000:  [0.41, 0.27, 0.21, 0.52],
+#         10000: [0.72, 0.41, 0.53, 0.54],
+#         20000: [0.46, 0.35, 0.41, 0.35],
+#     },
+#     200: {
+#         5000:  [0.21, 0.49, 0.52, 0.25],
+#         10000: [0.35, 0.36, 0.28, 0.44],
+#         20000: [0.28, 0.13, 0.24, 0.25],
+#     },
+# }
+#
+# I_values = [5, 100, 200]
+# R_values = [5000, 10000, 20000]
+#
+# # Increasing x-axis: B1..B4
+# B_values = np.array([2880, 5760, 8640, 11520])
+#
+# # Residual encoding
+# R_markers = {5000: '*', 10000: 'o', 20000: 's'}
+# R_linestyles = {5000: '--', 10000: '-', 20000: '-.'}
+#
+# # IMPORTANT: do NOT prefix hex colors with "tab:"
+# R_colors = {
+#     5000: '#5599ffff',
+#     10000: '#ffb380ff',
+#     20000: '#80ffb3ff'
+# }
+#
+# def plot_crps_corrected():
+#     # Y-limits must consider both mean and (text) placement, so include std padding as well
+#     all_means = [v for I in I_values for R in R_values for v in crps_values[I][R]]
+#     all_stds  = [s for I in I_values for R in R_values for s in crps_std[I][R]]
+#     ymin, ymax = min(all_means), max(all_means)
+#     yspan = (ymax - ymin) if (ymax - ymin) > 0 else 1.0
+#     pad = 0.08 * yspan
+#
+#     fig, axes = plt.subplots(1, 3, figsize=(15, 4.8), sharey=True)
+#
+#     # Vertical offsets (in data units) to reduce overlap of the "±std" labels
+#     std_offsets = {
+#         5000:  0.12,
+#         10000: -0.12,
+#         20000: 0.20
+#     }
+#
+#     for ax, I in zip(axes, I_values):
+#         for R in R_values:
+#             ax.plot(
+#                 B_values,
+#                 crps_values[I][R],
+#                 color='black',
+#                 linestyle=R_linestyles[R],
+#                 linewidth=2.2,
+#                 marker=R_markers[R],
+#                 markersize=8 if R != 5000 else 15,
+#                 markerfacecolor=R_colors[R],
+#                 markeredgecolor='black',
+#                 markeredgewidth=1.4,
+#                 label=f'Residual = {R:,}'
+#             )
+#
+#             # Add ±std text at each point (no error bars)
+#             for x, y, s in zip(B_values, crps_values[I][R], crps_std[I][R]):
+#                 ax.text(
+#                     x,
+#                     y + std_offsets[R],
+#                     f"±{s:.2f}",
+#                     fontsize=10,
+#                     ha='center',
+#                     va='center',
+#                     color='black'
+#                 )
+#
+#         ax.set_title(f'Initial samples= {I}', fontsize=14)
+#         ax.set_xlabel('Boundary samples', fontsize=14)
+#         ax.set_xticks(B_values)
+#         ax.tick_params(axis='x', labelsize=13)
+#         ax.tick_params(axis='y', labelsize=13)
+#         ax.grid(True, linestyle='--', alpha=0.3)
+#         ax.set_ylim(ymin - pad, ymax + pad)
+#
+#     axes[0].set_ylabel('CRPS', fontsize=14)
+#     axes[0].legend(loc='lower left', frameon=True)
+#
+#     # Optional note (uncomment if you want it in-panel)
+#     # axes[0].text(0.02, 0.02, "Values shown as mean ± std",
+#     #              transform=axes[0].transAxes, fontsize=10, va='bottom')
+#
+#     plt.tight_layout()
+#     fig.savefig("/home/jalcibar/Downloads/Sensitivity_analysis.svg",
+#                 format='svg', bbox_inches='tight')
+#     plt.show()
+#
+# if __name__ == "__main__":
+#     plot_crps_corrected()
 
 
-df_MCD = pd.read_csv("/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/results_BPINN_MCD_TotalUnc.csv")
-df_MCD.rename(columns={
-    df_BPINN.columns[2]: "Pred_mean_MCD",
-    df_BPINN.columns[3]: "Total_Unc_MCD",
-    df_BPINN.columns[4]: "Aleatoric_MCD",
-    df_BPINN.columns[5]: "Epistemic_MCD"
-}, inplace=True)
-
-df = pd.concat([df_MCD, df_BPINN], axis=1)
-
-def plot_sol_conf_epistemic(results_df, img_path=None):
-    instants = results_df['Instant'].unique()
-
-    full_mean = None
-    full_unc = None
-    full_true = None
-    full_vanilla = None
-
-    for instant in instants:
-        instant_data = results_df[results_df['Instant'] == instant]
-        instant_data = instant_data.sort_values('X')
-
-        if full_mean is None:
-            full_BPINN_mean = np.array(instant_data["Pred_mean_BPINN"])
-            full_BPINN_unc = np.array(instant_data["Total_Unc_BPINN"])
-            full_MCD_mean = np.array(instant_data["Pred_mean_MCD"])
-            full_MCD_unc = np.array(instant_data["Total_Unc_MCD"])
-            full_true = np.array(instant_data["Ground_truth"])
-            full_vanilla = np.array(instant_data["Vanilla"])
-        if instant in [0, 180, 360, 1089, 1500, 2900, 3510, 4029, 5730]:
-            plt.figure(figsize=(12, 8))
-            plt.plot(instant_data["X"], instant_data["Ground_truth"], 'r-', linewidth=2, label='Ground Truth')
-            plt.plot(instant_data["X"], instant_data["Vanilla"], 'g-', linewidth=2, label='Vanilla PINN')
-            plt.plot(instant_data["X"], instant_data["Pred_mean_BPINN"], 'b-', linewidth=2, label='BPINN Predictive Mean')
-            plt.fill_between(
-                instant_data["X"],
-                instant_data['Pred_mean_BPINN'] - 2 * instant_data['Total_Unc_BPINN'],
-                instant_data['Pred_mean_BPINN'] + 2 * instant_data['Total_Unc_BPINN'],
-                alpha=0.2, color='blue', edgecolor='darkblue', linewidth=0.5,
-                label='BPINN Total Unc. (2σ)'
-            )
-            plt.plot(instant_data["X"], instant_data["Pred_mean_MCD"], color='black', linewidth=2, label='MCD Predictive Mean')
-            plt.fill_between(
-                instant_data["X"],
-                instant_data['Pred_mean_MCD'] - 2 * instant_data['Total_Unc_MCD'],
-                instant_data['Pred_mean_MCD'] + 2 * instant_data['Total_Unc_MCD'],
-                alpha=0.3, color='gray', edgecolor='gray', linewidth=0.5,
-                label='MCD Total Unc. (2σ)'
-            )
-
-            plt.title(f'1D Heat Equation at t = {instant/60:.2f} (hours)', fontsize=22, pad=20)
-            plt.xlabel('Position (x)', fontsize=18, labelpad=10)
-            plt.ylabel('Temperature ($\circ C$)', fontsize=18, labelpad=10)
-            plt.grid(True, linestyle='--', alpha=0.5)
-            plt.legend(fontsize=14, loc='best', framealpha=1)
-            plt.xlim(instant_data["X"].min(), instant_data["X"].max())
-            plt.ylim(
-                min(instant_data["Ground_truth"].min(), instant_data["Vanilla"].min(),
-                        (instant_data["Pred_mean_BPINN"] - 2 * instant_data["Total_Unc_BPINN"]).min()) - 0.1,
-                max(instant_data["Ground_truth"].max(), instant_data["Vanilla"].max(),
-                    (instant_data["Pred_mean_BPINN"] + 2 * instant_data["Total_Unc_BPINN"]).max()) + 0.1
-            )
-            plt.xticks(fontsize=15)
-            plt.yticks(fontsize=15)
-            plt.tight_layout()
-            # plt.show()
-            plt.savefig(f"/home/jalcibar/Documents/MGEP Dropbox/Jokin Alcibar Ibarzabal/PhD/PhD Documents/50 - Projects/61 - PHM_2025/Code/results/BPINN/experiment/img/instant_{instant:.2f}.svg",
-                        bbox_inches="tight")
-            plt.close()
-
-plot_sol_conf_epistemic(df)

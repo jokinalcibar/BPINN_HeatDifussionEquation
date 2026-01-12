@@ -4,10 +4,10 @@
 remote_server_uri = "./results/mlruns"
 
 # Name to register trained model under in MLflow or similar system
-registered_model_name = "MCD"
+registered_model_name = "PINN"
 
 # Name for the MLflow run, used for logging purposes
-mlflow_run_name = "Total Uncertainty"
+mlflow_run_name = "Trans_Temp"
 
 
 # model artifact paths

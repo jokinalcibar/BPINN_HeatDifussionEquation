@@ -194,11 +194,12 @@ class Pipeline:
         if UNCERTAINTY_METRICS:
             # Generate and save metrics
             # self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results)
-            self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results_p)
-            metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
-            metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
-            metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
-            metrics_image(self.score, cfg.results_path + "/score_metrics.png")
+            self.acc, self.cal, self.sharp, self.score, self.picp = get_prob_metrics_instant(self.results)
+            self.acc1, self.cal1, self.sharp1, self.score1, self.picp1 = prob_metric(self.results)
+            # metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
+            # metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
+            # metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
+            # metrics_image(self.score, cfg.results_path + "/score_metrics.png")
         run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(
             self.params["sigmaF"])
 
@@ -222,13 +223,13 @@ class Pipeline:
         mlflow.log_params(self.params)
 
         # Log metric
-        mlflow.log_metric(f"training_loss", self.history["loss"][-1])
+        mlflow.log_metric(f"training_loss", self.history["elbo"][-1])
         if UNCERTAINTY_METRICS:
-            mlflow.log_metric(f"test_mae", self.acc['mae'].values[0])
-            mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
-            mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
-            mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
-        mlflow.log_metric(f'picp', self.picp)
+            mlflow.log_metric(f"test_mae", self.acc1['mae'])
+            mlflow.log_metric(f"test_mse", self.acc1['mse'])
+            mlflow.log_metric(f"test_crps", self.score1['crps'])
+            mlflow.log_metric(f"test_nll", self.score1['nll'])
+        mlflow.log_metric(f'picp', self.picp1['picp'])
         mlflow.log_metric(f"max_diff", self.diff_max)
         mlflow.log_metric(f"mean_diff", self.diff_mean)
 
@@ -236,6 +237,18 @@ class Pipeline:
         mlflow.log_metric("training_time", self.training_time)
         mlflow.log_metric("testing_time", self.testing_time)
         mlflow.log_metric("metric_time", self.metric_time)
+
+        # ? Log the df as a table
+        mlflow.log_table(data=self.acc, artifact_file="accuracy_results.json")
+        mlflow.log_table(data=self.sharp, artifact_file="sharpness_results.json")
+        mlflow.log_table(data=self.score, artifact_file="score_results.json")
+        mlflow.log_table(data=self.cal, artifact_file="calibration_results.json")
+        mlflow.log_table(data=self.picp, artifact_file="coverage_results.json")
+        mlflow.log_table(data=self.acc1, artifact_file="accuracy_results_1.json")
+        mlflow.log_table(data=self.sharp1, artifact_file="sharpness_results_1.json")
+        mlflow.log_table(data=self.score1, artifact_file="score_results_1.json")
+        mlflow.log_table(data=self.cal1, artifact_file="calibration_results_1.json")
+        mlflow.log_table(data=self.picp1, artifact_file="coverage_results_1.json")
 
     def mlflow_save_artifacts(self):
         self.logger.info("Saving additional artifacts...")
@@ -268,11 +281,11 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
-        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 32, "nn_architecture": [2, 20, 20, 20, 1],
+        params = {"prior": "Laplace", "epochs": 15000, "batch_size": 16, "nn_architecture": [2, 50, 50, 1],
                   "optimizer": "Adam", "activation": "tanh", "learning_rate": 0.01, "loss": "gaussian_nll",
                   "mc_inference": 200, "runs": 5, "seed": None, "optimizer_2": None, "epochs_LBFGS": 50000, 'dropout_rate': 0.005,
                   "n_respoints": 10000, "n0_points": 200, "nbc_points": 5760, "weight_ic": 1.0, "weight_bcu": 1.0, "weight_bcd": 1.0,
-                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "use_dropout": True
+                  "weight_res": 0.0001, "sigmaI": 0.1, "sigmaF": 0.1, "sigmaB": 1.0, "use_dropout": False
                   }
         params_t = None
         # TEST FILE

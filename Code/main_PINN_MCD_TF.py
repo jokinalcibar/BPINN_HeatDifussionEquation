@@ -81,6 +81,12 @@ class Pipeline:
         self.sharp = None
         self.score = None
         self.picp = None
+        self.acc1 = None
+        self.cal1 = None
+        self.sharp1 = None
+        self.score1 = None
+        self.picp_ = None
+        self.picp1 = None
         self.params = parameters
         if self.params["seed"] is not None:
             torch.manual_seed(self.params["seed"])
@@ -173,7 +179,7 @@ class Pipeline:
         partial_results = []
 
         instants = list(range(0, len(self.T_), 1))
-        # instants = list(range(0, len(self.T_), 4))
+        # instants = [0, 180]
 
         x = tf.linspace(0.0, 1.0, RES_X_NUM)
         x = tf.reshape(x, (-1, 1))
@@ -193,26 +199,16 @@ class Pipeline:
             u_true = self.y_fem[:, instant]
             u_vanilla = self.y_vanilla[instant, :]
 
-            if self.params["nn_architecture"][-1] == 2:  # If output has 2 dimensions (mean + variance)
-                instant_data = {
-                    'Instant': instant,
-                    'X': x.numpy().squeeze(),
-                    'Pred_mean': results['Pred_mean'],
-                    'Total_Unc': results['Total_Unc'],
-                    'Aleatoric': results['Aleatoric'],
-                    'Epistemic': results['Epistemic'],
-                    'Vanilla': u_vanilla,
-                    'Ground_truth': u_true
-                }
-            else:
-                instant_data = {
-                    'Instant': instant,
-                    'X': x.numpy().squeeze(),
-                    'Pred_mean': results['Pred_mean'],
-                    'Total_Unc': results['Epistemic'],  # Assuming only epistemic uncertainty
-                    'Vanilla': u_vanilla,
-                    'Ground_truth': u_true
-                }
+            instant_data = {
+                'Instant': instant,
+                'X': x.numpy().squeeze(),
+                'Pred_mean': results['Pred_mean'],
+                'Total_Unc': results['Total_Unc'],
+                'Aleatoric': results['Aleatoric'],
+                'Epistemic': results['Epistemic'],
+                'Vanilla': u_vanilla,
+                'Ground_truth': u_true
+            }
 
             all_results.append(pd.DataFrame(instant_data))
 
@@ -233,22 +229,20 @@ class Pipeline:
         if UNCERTAINTY_METRICS:
             # Generate and save metrics
             # self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results)
-            self.acc, self.cal, self.sharp, self.score = get_prob_metrics(self.results_p)
-            metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
-            metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
-            metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
-            metrics_image(self.score, cfg.results_path + "/score_metrics.png")
+            self.acc, self.cal, self.sharp, self.score, self.picp = get_prob_metrics_instant(self.results)
+            self.acc1, self.cal1, self.sharp1, self.score1, self.picp1 = prob_metric(self.results)
+            # metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
+            # metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
+            # metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
+            # metrics_image(self.score, cfg.results_path + "/score_metrics.png")
         run_id = "ni" + str(self.params["n0_points"]) + "_nr" + str(self.params["n_respoints"]) + "_ne" + str(self.params["nn_architecture"][2]) + "_no" + str(
             self.params["sigmaF"])
         self.results.to_csv(cfg.results_path + "/result.csv", index=False)
         # Generate and save plots
         plot_training_history_MCD_TF(self.history, cfg.img_path)
         model_cal_sharp(self.results, cfg.img_path)
-        if self.params["nn_architecture"][-1] == 2:
-            # plot_sol_conf(self.results, cfg.img_path)
-            self.diff_max, self.diff_mean, self.picp = plot_sol_conf_total(self.results, self.K_, cfg.img_path)
-        else:
-            self.diff_max, self.diff_mean, self.picp = plot_sol_conf_epistemic(self.results, self.K_, cfg.img_path)
+        # plot_sol_conf(self.results, cfg.img_path)
+        self.diff_max, self.diff_mean, self.picp_ = plot_sol_conf_total(self.results, self.K_, cfg.img_path)
 
         end_time = time.time()
         self.metric_time = end_time - start_time
@@ -263,11 +257,11 @@ class Pipeline:
         # Log metric
         mlflow.log_metric(f"training_loss", self.history["loss"][-1])
         if UNCERTAINTY_METRICS:
-            mlflow.log_metric(f"test_mae", self.acc['mae'].values[0])
-            mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
-            mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
-            mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
-        mlflow.log_metric(f'picp', self.picp)
+            mlflow.log_metric(f"test_mae", self.acc1['mae'])
+            mlflow.log_metric(f"test_mse", self.acc1['mse'])
+            mlflow.log_metric(f"test_crps", self.score1['crps'])
+            mlflow.log_metric(f"test_nll", self.score1['nll'])
+        mlflow.log_metric(f'picp', self.picp1['picp'])
         mlflow.log_metric(f"max_diff", self.diff_max)
         mlflow.log_metric(f"mean_diff", self.diff_mean)
 
@@ -276,9 +270,21 @@ class Pipeline:
         mlflow.log_metric("testing_time", self.testing_time)
         mlflow.log_metric("metric_time", self.metric_time)
 
+        # ? Log the df as a table
+        mlflow.log_table(data=self.acc, artifact_file="accuracy_results.json")
+        mlflow.log_table(data=self.sharp, artifact_file="sharpness_results.json")
+        mlflow.log_table(data=self.score, artifact_file="score_results.json")
+        mlflow.log_table(data=self.cal, artifact_file="calibration_results.json")
+        mlflow.log_table(data=self.picp, artifact_file="coverage_results.json")
+        mlflow.log_table(data=self.acc1, artifact_file="accuracy_results_1.json")
+        mlflow.log_table(data=self.sharp1, artifact_file="sharpness_results_1.json")
+        mlflow.log_table(data=self.score1, artifact_file="score_results_1.json")
+        mlflow.log_table(data=self.cal1, artifact_file="calibration_results_1.json")
+        mlflow.log_table(data=self.picp1, artifact_file="coverage_results_1.json")
+
     def mlflow_save_artifacts(self):
         self.logger.info("Saving additional artifacts...")
-        # Log Results
+        # Log Results1
         mlflow.log_artifact(f"{cfg.results_path}")
         # Log Models
         mlflow.log_artifact(f"{cfg.model_artifacts_path}")

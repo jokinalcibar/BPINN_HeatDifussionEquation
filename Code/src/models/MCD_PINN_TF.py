@@ -56,20 +56,35 @@ class MCDPINN(tf.keras.Model):
         )
         self.dropout2 = tf.keras.layers.Dropout(self.dropout_rate)
 
-        # Output layer: 2 units for mean and variance
-        self.dense3 = tf.keras.layers.Dense(
-            units=2,
-            activation=None,
-            kernel_initializer='glorot_uniform'
-        )
+        self.output_dim = layer_dims_list[-1]
 
-        # Distribution layer for probabilistic output
-        self.distribution_lambda = tfpl.DistributionLambda(
-            lambda t: tfd.Normal(
-                loc=t[..., :1],
-                scale=1e-3 + tf.math.softplus(0.01 * t[..., 1:])
+        if self.output_dim == 1:
+            # ? Homoscedastic: single output for mean, constant variance
+            self.dense3 = tf.keras.layers.Dense(
+                units=1,
+                activation=None,
+                kernel_initializer='glorot_uniform'
             )
-        )
+            self.log_scale = tf.Variable(tf.math.log(1.0), trainable=True)
+            self.distribution_lambda = tfpl.DistributionLambda(lambda t: tfd.Normal(
+                loc=t[..., :1],
+                scale=1e-6 + tf.math.softplus(self.log_scale)
+            ))
+
+        else:
+            # ? Heteroscedastic: two outputs for mean and variance
+            # Output layer: 2 units for mean and variance
+            self.dense3 = tf.keras.layers.Dense(
+                units=2,
+                activation=None,
+                kernel_initializer='glorot_uniform'
+            )
+            self.distribution_lambda = tfpl.DistributionLambda(
+                lambda t: tfd.Normal(
+                    loc=t[..., :1],
+                    scale=1e-3 + tf.math.softplus(0.01 * t[..., 1:])
+                )
+            )
 
         # Negative log likelihood loss (same as before)
         negloglik = lambda y, rv_y: -rv_y.log_prob(y)
@@ -244,7 +259,7 @@ class MCDPINN(tf.keras.Model):
 
         early_stopping_callback = tf.keras.callbacks.EarlyStopping(
             monitor='loss',
-            patience=200,
+            patience=400,
             verbose=1,
             mode='min',
             min_delta=1e-9,

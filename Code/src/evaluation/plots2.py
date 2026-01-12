@@ -12,6 +12,25 @@ import uncertainty_toolbox as uct
 import pandas as pd
 from matplotlib.gridspec import GridSpec
 
+def plot_training_history_PINN_TF(history, save_fig_path):
+    fig = plt.figure(figsize=(10, 6))
+
+    epochs = range(1, len(history['loss']) + 1)
+
+    plt.plot(epochs, history['loss'], label='Total Loss', linewidth=2)
+    plt.plot(epochs, history['loss_initial'], '--', label='Initial Condition Loss')
+    plt.plot(epochs, history['loss_pde'], '--', label='PDE Loss')
+    plt.plot(epochs, history['loss_boundary'], '--', label='Boundary Condition Loss')
+    plt.xlabel('Epoch')
+    plt.ylabel('Loss Value')
+    plt.title('PINN Training History')
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+    fig.savefig(f"{save_fig_path}/training_losses.svg", dpi=300, bbox_inches='tight')
+    plt.close(fig)
+
+
 
 
 def plot_training_history(history, save_fig_path):
@@ -620,6 +639,250 @@ def plot_sol_conf_epistemic(results_df,load, img_path=None):
     return np.max( abs(full_true-full_mean) ),np.mean( abs(full_true-full_mean) ),picp
 
 
+def plot_sol_deterministic(results_df, load, img_path=None):
+    instants = results_df['Instant'].unique()
+
+    full_mean = None
+    full_true = None
+    full_vanilla = None
+
+    for instant in instants:
+        instant_data = results_df[results_df['Instant'] == instant]
+        instant_data = instant_data.sort_values('X')
+
+        if full_mean is None:
+            full_mean = np.array(instant_data["Pred_mean"])
+            full_true = np.array(instant_data["Ground_truth"])
+            full_vanilla = np.array(instant_data["Vanilla"])
+        else:
+            full_mean = np.vstack((full_mean, np.array(instant_data["Pred_mean"])))
+            full_true = np.vstack((full_true, np.array(instant_data["Ground_truth"])))
+            full_vanilla = np.vstack((full_vanilla, np.array(instant_data["Vanilla"])))
+
+        # ========= create single plot =========
+        fig, ax = plt.subplots(figsize=(12, 6))
+
+        ax.plot(instant_data["X"], instant_data["Ground_truth"],
+                'r-', linewidth=2, label='Ground Truth')
+        ax.plot(instant_data["X"], instant_data["Vanilla"],
+                'g-', linewidth=2, label='Vanilla PINN')
+        ax.plot(instant_data["X"], instant_data["Pred_mean"],
+                'b-', linewidth=2, label='Prediction')
+
+        ax.set_title(f'1D Heat Equation at t = {instant / 60:.2f} (hours)',
+                     fontsize=20, pad=10)
+        ax.set_xlabel('Position (x)', fontsize=16, labelpad=5)
+        ax.set_ylabel(r'Temperature ($\circ C$)', fontsize=16, labelpad=5)
+        ax.grid(True, linestyle='--', alpha=0.5)
+        ax.legend(fontsize=12, loc='best', framealpha=1)
+        ax.set_xlim(instant_data["X"].min(), instant_data["X"].max())
+        ax.set_ylim(
+            min(instant_data["Ground_truth"].min(),
+                instant_data["Vanilla"].min(),
+                instant_data["Pred_mean"].min()) - 0.1,
+            max(instant_data["Ground_truth"].max(),
+                instant_data["Vanilla"].max(),
+                instant_data["Pred_mean"].max()) + 0.1
+        )
+
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/instant_{instant:.2f}.svg",
+                    bbox_extra_artists=collect_artists(plt),
+                    bbox_inches="tight")
+        plt.close()
+
+    # Prediction heatmap
+    plt.figure(figsize=(12, 8))
+    plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+    plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+    im = plt.imshow(full_mean.T, interpolation='nearest', cmap='rainbow',
+                    extent=[0, 96, 0, 1.0],
+                    origin='lower', aspect='auto')
+    cbar = plt.colorbar(im, pad=0.04)
+    cbar.set_label(r"Temperature ($\circ C$)", fontsize=28)
+    plt.tight_layout(pad=0)
+    plt.savefig(f"{img_path}/heatmap.svg")
+    plt.close()
+
+    # Ground truth (FEM) heatmap
+    plt.figure(figsize=(12, 8))
+    plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+    plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+    im = plt.imshow(full_true.T, interpolation='nearest', cmap='rainbow',
+                    extent=[0, 96, 0, 1.0],
+                    origin='lower', aspect='auto')
+    cbar = plt.colorbar(im)
+    cbar.set_label(r"Temperature ($\circ C$)", fontsize=28)
+    plt.tight_layout(pad=0)
+    plt.savefig(f"{img_path}/heatmap_fem.svg")
+    plt.close()
+
+    # Vanilla PINN difference heatmap
+    plt.figure(figsize=(12, 8))
+    plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+    plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+    im = plt.imshow(abs(full_true - full_vanilla).T, interpolation='nearest', cmap='rainbow',
+                    extent=[0, 96, 0, 1.0],
+                    origin='lower', aspect='auto')
+    cbar = plt.colorbar(im)
+    cbar.set_label(r"Temperature ($\circ C$)", fontsize=28)
+    plt.tight_layout(pad=0)
+    plt.savefig(f"{img_path}/heatmap_vdiff.svg")
+    plt.close()
+
+    # Vanilla PINN heatmap
+    plt.figure(figsize=(12, 8))
+    plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+    plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+    im = plt.imshow(full_vanilla.T, interpolation='nearest', cmap='rainbow',
+                    extent=[0, 96, 0, 1.0],
+                    origin='lower', aspect='auto')
+    cbar = plt.colorbar(im)
+    cbar.set_label(r"Temperature ($\circ C$)", fontsize=28)
+    plt.tight_layout(pad=0)
+    plt.savefig(f"{img_path}/heatmap_v.svg")
+    plt.close()
+
+    # Prediction difference heatmap
+    plt.figure(figsize=(12, 8))
+    plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+    plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+    im = plt.imshow(abs(full_true - full_mean).T, interpolation='nearest', cmap='rainbow',
+                    extent=[0, 96, 0, 1.0],
+                    origin='lower', aspect='auto')
+    cbar = plt.colorbar(im)
+    cbar.set_label(r"Temperature ($\circ C$)", fontsize=28)
+    plt.tight_layout(pad=0)
+    plt.savefig(f"{img_path}/heatmap_diff.svg")
+    plt.close()
+
+    # HST and FAA calculations (if needed)
+    if True:
+        meanHST = np.full_like(full_mean.T, -666)
+        meanFAA = np.full_like(meanHST, -333)
+        meanFAA_ACC = np.full_like(meanHST, -1)
+
+        pinnHST = np.full_like(full_mean.T, -666)
+        pinnFAA = np.full_like(meanHST, -333)
+        pinnFAA_ACC = np.full_like(meanHST, -1)
+
+        trueHST = np.full_like(full_mean.T, -666)
+        trueFAA = np.full_like(meanHST, -333)
+        trueFAA_ACC = np.full_like(meanHST, -1)
+
+        id = 0
+        for col in full_mean.T:
+            true = full_true.T[id, :]
+            pinn = full_vanilla.T[id, :]
+
+            meanHST[id, :] = np.array(HST_from_TOT(load, col)).flatten()
+            pinnHST[id, :] = np.array(HST_from_TOT(load, pinn)).flatten()
+            trueHST[id, :] = np.array(HST_from_TOT(load, true)).flatten()
+
+            meanFAA[id, :] = np.array(list(map(FAA_from_HST, meanHST[id, :])))
+            pinnFAA[id, :] = np.array(list(map(FAA_from_HST, pinnHST[id, :])))
+            trueFAA[id, :] = np.array(list(map(FAA_from_HST, trueHST[id, :])))
+
+            meanFAA_ACC[id, :] = np.cumsum(meanFAA[id, :])
+            pinnFAA_ACC[id, :] = np.cumsum(pinnFAA[id, :])
+            trueFAA_ACC[id, :] = np.cumsum(trueFAA[id, :])
+
+            id = id + 1
+
+        # HST heatmap
+        plt.figure(figsize=(12, 8))
+        plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+        plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+        im = plt.imshow(meanHST, interpolation='nearest', cmap='rainbow',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        cbar.set_label(r"Temperature ($\circ C$)", fontsize=28)
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/heatmap_hst.svg")
+        plt.close()
+
+        # FAA heatmap
+        plt.figure(figsize=(12, 8))
+        plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+        plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+        im = plt.imshow(meanFAA, interpolation='nearest', cmap='rainbow',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        cbar.set_label(r"Loss of life (minutes)", fontsize=28)
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/heatmap_faa.svg")
+        plt.close()
+
+        # FAA accumulated heatmap
+        plt.figure(figsize=(12, 8))
+        plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+        plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+        im = plt.imshow(meanFAA_ACC, interpolation='nearest', cmap='copper_r',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        cbar.set_label(r"Loss of life (minutes)", fontsize=28)
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/heatmap_faa_acc.svg")
+        plt.close()
+
+        # FAA ACC FEM (ground truth) heatmap
+        plt.figure(figsize=(12, 8))
+        plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+        plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+        im = plt.imshow(trueFAA_ACC, interpolation='nearest', cmap='copper_r',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        cbar.set_label(r"Loss of life (minutes)", fontsize=28)
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/heatmap_faa_acc_true.svg")
+        plt.close()
+
+        # FAA ACC vanilla PINN heatmap
+        plt.figure(figsize=(12, 8))
+        plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+        plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+        im = plt.imshow(pinnFAA_ACC, interpolation='nearest', cmap='copper_r',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        cbar.set_label(r"Loss of life (minutes)", fontsize=28)
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/heatmap_faa_acc_pinn.svg")
+        plt.close()
+
+        # FAA ACC vanilla PINN difference
+        plt.figure(figsize=(12, 8))
+        plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+        plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+        im = plt.imshow(trueFAA_ACC - pinnFAA_ACC, interpolation='nearest', cmap='copper_r',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        cbar.set_label(r"Loss of life (minutes)", fontsize=28)
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/heatmap_faa_acc_pinn_d.svg")
+        plt.close()
+
+        # FAA ACC prediction difference
+        plt.figure(figsize=(12, 8))
+        plt.ylabel('Position (x)', fontsize=28, labelpad=5)
+        plt.xlabel('Time (hours)', fontsize=28, labelpad=5)
+        im = plt.imshow(trueFAA_ACC - meanFAA_ACC, interpolation='nearest', cmap='copper_r',
+                        extent=[0, 96, 0, 1.0],
+                        origin='lower', aspect='auto')
+        cbar = plt.colorbar(im)
+        cbar.set_label(r"Loss of life (minutes)", fontsize=28)
+        plt.tight_layout(pad=0)
+        plt.savefig(f"{img_path}/heatmap_faa_acc_true_d.svg")
+        plt.close()
+
+    return np.max(abs(full_true - full_mean)), np.mean(abs(full_true - full_mean))
+
+
 def plot_sol_conf_total(results_df, load, img_path=None):
     instants = results_df['Instant'].unique()
 
@@ -934,14 +1197,14 @@ def plot_sol_conf_total(results_df, load, img_path=None):
         plt.savefig(f"{img_path}/heatmap_faa_acc.svg")
         plt.close()
 
-        # plt.figure(figsize=(12, 8))
-        # plt.title(f'1D FAA ACC heatmap worst diff', fontsize=14, pad=20)
-        # plt.ylabel('Position (x)', fontsize=24, labelpad=5)
-        # plt.xlabel('Time', fontsize=24, labelpad=5)
-        ## plt.legend(fontsize=10, loc='upper right', framealpha=1)
-        # im = plt.imshow(abs(meanFAA_ACC - meanFAA_ACCM), interpolation='nearest', cmap='copper_r',
-        #                extent=[0, 96, 0, 1.0],
-        #                origin='lower', aspect='auto')
+        plt.figure(figsize=(12, 8))
+        plt.title(f'1D FAA ACC heatmap worst diff', fontsize=14, pad=20)
+        plt.ylabel('Position (x)', fontsize=24, labelpad=5)
+        plt.xlabel('Time', fontsize=24, labelpad=5)
+        # plt.legend(fontsize=10, loc='upper right', framealpha=1)
+        im = plt.imshow(abs(meanFAA_ACC - meanFAA_ACCM), interpolation='nearest', cmap='copper_r',
+                       extent=[0, 96, 0, 1.0],
+                       origin='lower', aspect='auto')
         # cbar = plt.colorbar(im)
         # plt.savefig(f"{img_path}/heatmap_faa_accM.svg")
         # plt.tight_layout(pad=0)

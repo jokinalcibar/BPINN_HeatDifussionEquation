@@ -6,6 +6,103 @@ import numpy as np
 import torch
 import torch.distributions as dist
 from torch.distributions import constraints
+import numpy as np
+import tensorflow as tf
+import tensorflow_probability as tfp
+from tensorflow_probability.python.layers.util import default_loc_scale_fn
+
+tfd = tfp.distributions
+tfpl = tfp.layers
+tfb = tfp.bijectors
+
+
+
+
+def isotropic_gaussian_prior(dtype, shape, name, trainable, add_variable_fn):
+    distribution = tfd.Normal(loc=tf.zeros(shape, dtype),
+                              scale=tf.ones(shape, dtype))
+    batch_ndims = tf.size(distribution.batch_shape_tensor())
+    return tfd.Independent(distribution,
+                           reinterpreted_batch_ndims=batch_ndims)
+
+def isotropic_posterior_fn(scale=1e-5):
+    return tfpl.default_mean_field_normal_fn(
+        is_singular=False,
+        loc_initializer=tf.initializers.zeros(),
+        untransformed_scale_initializer=tf.initializers.constant(np.log(np.expm1(scale)))
+    )
+
+
+
+def laplace_prior(dtype, shape, name, trainable, add_variable_fn):
+    return tfd.Independent(
+        tfd.Laplace(loc=tf.zeros(shape, dtype),
+                    scale=tf.ones(shape, dtype)),
+        reinterpreted_batch_ndims=len(shape)
+    )
+
+
+
+# def laplace_posterior(dtype, shape, name, trainable, add_variable_fn):
+#     """Trainable Laplace posterior"""
+#     loc = add_variable_fn(
+#         name=f'{name}_loc',
+#         shape=shape,
+#         initializer=tf.keras.initializers.zeros(),
+#         dtype=dtype,
+#         trainable=trainable
+#     )
+#
+#     untransformed_scale = add_variable_fn(
+#         name=f'{name}_untransformed_scale',
+#         shape=shape,
+#         initializer=tf.keras.initializers.ones(),
+#         # initializer=tf.keras.initializers.constant(np.log(np.expm1(1e-3))),
+#         dtype=dtype,
+#         trainable=trainable
+#     )
+#
+#     scale = tf.nn.softplus(untransformed_scale)
+#
+#     return tfd.Independent(
+#         tfd.Laplace(loc=loc, scale=scale),
+#         reinterpreted_batch_ndims=len(shape)
+#     )
+
+
+
+def laplace_posterior(
+        loc_initializer=tf.keras.initializers.RandomNormal(stddev=0.1),
+        untransformed_scale_initializer=tf.keras.initializers.RandomNormal(
+            mean=-3., stddev=0.1),
+        loc_regularizer=None,
+        untransformed_scale_regularizer=None,
+        loc_constraint=None,
+        untransformed_scale_constraint=None):
+
+    loc_scale_fn = default_loc_scale_fn(
+        is_singular=False,
+        loc_initializer=loc_initializer,
+        untransformed_scale_initializer=untransformed_scale_initializer,
+        loc_regularizer=loc_regularizer,
+        untransformed_scale_regularizer=untransformed_scale_regularizer,
+        loc_constraint=loc_constraint,
+        untransformed_scale_constraint=untransformed_scale_constraint)
+
+    def _fn(dtype, shape, name, trainable, add_variable_fn):
+        loc, scale = loc_scale_fn(dtype, shape, name, trainable, add_variable_fn)
+        dist = tfd.Laplace(loc=loc, scale=scale)
+        batch_ndims = tf.size(dist.batch_shape_tensor())
+        return tfd.Independent(
+            dist, reinterpreted_batch_ndims=batch_ndims)
+
+    return _fn
+
+
+
+
+
+
 
 
 class Horseshoe(dist.Distribution):
